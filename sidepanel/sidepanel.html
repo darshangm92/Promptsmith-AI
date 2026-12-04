@@ -1,0 +1,346 @@
+<!doctype html>
+<!-- PromptSmith AI side panel. Static structure and copy live here; modules fill the dynamic parts with DOM nodes. -->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PromptSmith AI</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <!-- Icon sprite. Not display:none, so the gradients in <defs> keep working. -->
+  <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#7C5CFF"/><stop offset=".55" stop-color="#C04BF2"/><stop offset="1" stop-color="#FF7A59"/>
+      </linearGradient>
+      <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#7C5CFF"/><stop offset=".55" stop-color="#C04BF2"/><stop offset="1" stop-color="#FF7A59"/>
+      </linearGradient>
+    </defs>
+    <symbol id="i-hammer" viewBox="0 0 24 24"><path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15 22 10.6"/><path d="m20.9 11.7-1.3-1.3a2 2 0 0 1 0-2.8l.5-.5-3.6-3.6a5 5 0 0 0-7 0L9 4l3.5 1.5a2 2 0 0 1 1.2 1.8v1.4l2 2h1.4a2 2 0 0 1 1.4.6l1.3 1.3"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-grab" viewBox="0 0 24 24"><path d="M14 3h7v7"/><path d="m21 3-9 9"/><path d="M3 12v7a2 2 0 0 0 2 2h7"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/><path d="M19 3v4M17 5h4"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M15.1 14c.2-1 .7-1.7 1.5-2.5A6 6 0 1 0 6 8c0 1.3.5 2.5 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+    <symbol id="i-insert" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><rect x="3" y="18" width="18" height="3" rx="1"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5z"/><path d="M4 19.5V22h16v-5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="m15 4-1 1M19 8l-1 1M21 3l-2 2"/><path d="m3 21 12-12"/><path d="M14 2v2M20 10h2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c1 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2A5.6 5.6 0 0 0 22 11c0-5-4.5-9-10-9z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="url(#brandGrad)"/>
+          <path d="M22 9.5c.9 6.3 3.2 8.6 9.5 9.5-6.3.9-8.6 3.2-9.5 9.5-.9-6.3-3.2-8.6-9.5-9.5 6.3-.9 8.6-3.2 9.5-9.5z" fill="#fff"/>
+          <path d="M34 26c.5 3.2 1.6 4.3 4.8 4.8-3.2.5-4.3 1.6-4.8 4.8-.5-3.2-1.6-4.3-4.8-4.8 3.2-.5 4.3-1.6 4.8-4.8z" fill="#fff" opacity=".85"/>
+          <rect x="10" y="35" width="18" height="3.4" rx="1.7" fill="#fff" opacity=".7"/></svg>
+        <div class="brand-text">
+          <h1>PromptSmith <span class="grad-text">AI</span></h1>
+          <p class="tagline">Forge precision prompts</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="enginePill" class="engine-pill" type="button" title="Engine">
+          <span class="dot"></span><span id="enginePillText" class="pill-text">Loading…</span>
+        </button>
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="Switch between light and dark theme" title="Switch theme">
+          <svg class="ico"><use href="#i-sun"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" id="tab-forge" data-tab="forge" aria-controls="panel-forge" aria-selected="true">Forge</button>
+      <button class="tab" role="tab" id="tab-result" data-tab="result" aria-controls="panel-result" aria-selected="false" tabindex="-1">Result<span class="tab-dot" hidden></span></button>
+      <button class="tab" role="tab" id="tab-library" data-tab="library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library</button>
+      <button class="tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+    </nav>
+
+    <main>
+      <!-- ============ FORGE ============ -->
+      <section id="panel-forge" class="panel" role="tabpanel" aria-labelledby="tab-forge">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title"><label for="rough">Your rough prompt</label></h2>
+            <div class="chip-row">
+              <button id="fromPage" class="chip-btn" type="button" title="Grab the selection or chat box text from the current page"><svg class="ico"><use href="#i-grab"/></svg><span>From page</span></button>
+              <button id="pasteBtn" class="chip-btn" type="button"><svg class="ico"><use href="#i-clipboard"/></svg><span>Paste</span></button>
+              <button id="clearBtn" class="chip-btn" type="button"><svg class="ico"><use href="#i-x"/></svg><span>Clear</span></button>
+            </div>
+          </div>
+          <textarea id="rough" class="rough" spellcheck="true" maxlength="20000"
+            placeholder="Describe what you want an AI to do, as roughly as you like. e.g. write playwright tests for our login page"></textarea>
+          <div class="card-foot">
+            <span id="roughStats">0 words · ~0 tokens</span>
+            <span class="kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to forge</span>
+          </div>
+        </div>
+
+        <div class="card health-card">
+          <div class="health">
+            <div class="gauge" aria-hidden="true">
+              <svg viewBox="0 0 120 120">
+                <circle class="gauge-track" cx="60" cy="60" r="50"/>
+                <circle id="gaugeArc" class="gauge-arc" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 60 60)"/>
+              </svg>
+              <div class="gauge-center"><span id="healthScore" class="gauge-score">0</span><span class="gauge-max">/100</span></div>
+            </div>
+            <div class="health-body">
+              <div class="health-head"><h2 class="card-title">Prompt health</h2><span id="healthLabel" class="badge">Empty</span></div>
+              <div id="healthChips" class="signal-chips" aria-label="CO-STAR signals"></div>
+            </div>
+          </div>
+          <ul id="healthTips" class="tips"></ul>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="quickStartLabel">Quick start</h2>
+            <div id="roleSeg" class="segmented small" role="radiogroup" aria-labelledby="quickStartLabel"></div>
+          </div>
+          <div id="templateGrid" class="template-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Forge settings</h2>
+          <div class="field">
+            <span class="field-label" id="targetLabel">Target AI</span>
+            <div id="targetSeg" class="segmented wrap" role="radiogroup" aria-labelledby="targetLabel"></div>
+          </div>
+          <div class="field">
+            <span class="field-label" id="modeLabel">Mode</span>
+            <div id="modeSeg" class="segmented" role="radiogroup" aria-labelledby="modeLabel"></div>
+            <p id="modeHint" class="hint"></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="requestType">Request type</label>
+            <select id="requestType" class="select"></select>
+          </div>
+          <details class="sub-details" id="extraDetails">
+            <summary><svg class="ico chev"><use href="#i-chevron"/></svg>Extra notes for Lyra (optional)</summary>
+            <textarea id="extra" class="input textarea-sm" maxlength="1500" placeholder="Anything Lyra should know: house style, versions, things to avoid."></textarea>
+          </details>
+        </div>
+
+        <details class="card collapsible" id="engineCard">
+          <summary class="card-summary">
+            <span class="card-title"><svg class="ico"><use href="#i-server"/></svg>Engine</span>
+            <span id="engineSummary" class="summary-meta"></span>
+            <svg class="ico chev"><use href="#i-chevron"/></svg>
+          </summary>
+          <div class="collapsible-body">
+            <div class="field">
+              <label class="field-label" for="provider">Provider</label>
+              <select id="provider" class="select"></select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="model">Model</label>
+              <div class="row">
+                <select id="model" class="select grow"></select>
+                <button id="refreshModels" class="icon-btn bordered" type="button" title="Load the live model list" aria-label="Load the live model list"><svg class="ico"><use href="#i-refresh"/></svg></button>
+              </div>
+              <p id="modelInfo" class="hint"></p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="customModel">Custom model id</label>
+              <input id="customModel" class="input mono" type="text" autocomplete="off" spellcheck="false" maxlength="120" placeholder="Overrides the list for this provider">
+              <p id="customModelHint" class="hint"></p>
+            </div>
+            <div class="field" id="tempRow">
+              <label class="field-label" for="temperature">Temperature <output id="tempValue" for="temperature">0.4</output></label>
+              <input id="temperature" class="range" type="range" min="0" max="1.5" step="0.1">
+            </div>
+            <div class="field" id="effortRow">
+              <label class="field-label" for="effort">Reasoning effort</label>
+              <select id="effort" class="select">
+                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+              </select>
+              <p id="effortNote" class="hint"></p>
+            </div>
+          </div>
+        </details>
+
+        <div id="forgeBanner" class="banner-area"></div>
+
+        <div class="forge-dock">
+          <ol id="stepper" class="stepper" hidden aria-live="polite">
+            <li data-step="0"><span class="step-dot"></span>DIAGNOSE</li>
+            <li data-step="1"><span class="step-dot"></span>SLOT</li>
+            <li data-step="2"><span class="step-dot"></span>BUILD</li>
+            <li data-step="3"><span class="step-dot"></span>VERIFY</li>
+          </ol>
+          <button id="forgeBtn" class="btn btn-primary btn-forge" type="button">
+            <svg class="ico"><use href="#i-hammer"/></svg><span class="btn-label">Forge prompt</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ============ RESULT ============ -->
+      <section id="panel-result" class="panel" role="tabpanel" aria-labelledby="tab-result" hidden>
+        <div id="resultRoot"></div>
+      </section>
+
+      <!-- ============ LIBRARY ============ -->
+      <section id="panel-library" class="panel" role="tabpanel" aria-labelledby="tab-library" hidden>
+        <div class="card lib-tools">
+          <div class="search">
+            <svg class="ico"><use href="#i-search"/></svg>
+            <input id="libSearch" class="input" type="search" placeholder="Search prompts, targets, models" aria-label="Search the library">
+          </div>
+          <div class="row between">
+            <div id="libFilter" class="segmented small" role="radiogroup" aria-label="Filter">
+              <button type="button" role="radio" data-value="all" aria-checked="true">All</button>
+              <button type="button" role="radio" data-value="starred" aria-checked="false">★ Starred</button>
+            </div>
+            <span id="libCount" class="muted small-text"></span>
+          </div>
+        </div>
+        <div id="libList" class="lib-list"></div>
+        <div id="libEmpty" class="empty" hidden>
+          <div class="empty-icon"><svg class="ico"><use href="#i-book"/></svg></div>
+          <p class="empty-title">Your library is empty</p>
+          <p class="muted">Every prompt you forge lands here. Star the good ones to keep them forever.</p>
+        </div>
+        <div class="lib-footer">
+          <button id="exportJson" class="btn btn-ghost" type="button"><svg class="ico"><use href="#i-download"/></svg><span>Export JSON</span></button>
+          <button id="exportMd" class="btn btn-ghost" type="button"><svg class="ico"><use href="#i-file"/></svg><span>Export Markdown</span></button>
+          <button id="clearUnstarred" class="btn btn-ghost danger" type="button"><svg class="ico"><use href="#i-trash"/></svg><span>Clear unstarred</span></button>
+        </div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="card featured">
+          <div class="card-head">
+            <h2 class="card-title"><svg class="ico"><use href="#i-key"/></svg>Groq API key</h2>
+            <span class="badge badge-grad">Free tier</span>
+          </div>
+          <p class="muted">The quickest start: create a free key at Groq, paste it here, and forge in seconds.</p>
+          <div id="groqKeyRow"></div>
+        </div>
+
+        <details class="card collapsible" id="moreProviders">
+          <summary class="card-summary">
+            <span class="card-title"><svg class="ico"><use href="#i-key"/></svg><span id="moreProvidersTitle">More providers</span></span>
+            <svg class="ico chev"><use href="#i-chevron"/></svg>
+          </summary>
+          <div id="moreKeys" class="collapsible-body key-list"></div>
+        </details>
+
+        <details class="card collapsible" id="ollamaCard">
+          <summary class="card-summary">
+            <span class="card-title"><svg class="ico"><use href="#i-server"/></svg>Ollama (local, no key)</span>
+            <svg class="ico chev"><use href="#i-chevron"/></svg>
+          </summary>
+          <div class="collapsible-body">
+            <ol class="steps">
+              <li>Install Ollama and pull a model: <code>ollama pull llama3.2</code></li>
+              <li>Let the extension talk to it: set <code>OLLAMA_ORIGINS=chrome-extension://*</code> and restart Ollama.</li>
+              <li>Pick <strong>Ollama (local)</strong> in the Engine card on the Forge tab.</li>
+            </ol>
+            <button id="ollamaTest" class="btn btn-ghost" type="button"><svg class="ico"><use href="#i-check"/></svg><span>Test connection</span></button>
+            <div id="ollamaResult" class="banner-area"></div>
+          </div>
+        </details>
+
+        <div class="card">
+          <h2 class="card-title"><svg class="ico"><use href="#i-shield"/></svg>Key storage</h2>
+          <p class="muted">Keys stay in this browser and are sent only to that provider's API. The panel never reads a saved key back.</p>
+          <label class="switch"><input id="rememberKeys" type="checkbox" role="switch"><span class="track"></span><span>Remember keys after the browser closes</span></label>
+          <button id="clearKeys" class="btn btn-ghost danger" type="button"><svg class="ico"><use href="#i-trash"/></svg><span>Clear all keys</span></button>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title"><svg class="ico"><use href="#i-palette"/></svg>Appearance &amp; library</h2>
+          <div class="field">
+            <span class="field-label" id="themeLabel">Theme</span>
+            <div id="themeSeg" class="segmented" role="radiogroup" aria-labelledby="themeLabel">
+              <button type="button" role="radio" data-value="system" aria-checked="true">System</button>
+              <button type="button" role="radio" data-value="light" aria-checked="false">Light</button>
+              <button type="button" role="radio" data-value="dark" aria-checked="false">Dark</button>
+            </div>
+          </div>
+          <label class="switch"><input id="keepHistory" type="checkbox" role="switch"><span class="track"></span><span>Save forged prompts to the Library</span></label>
+          <div class="field inline-field">
+            <label for="historyLimit">Keep the last</label>
+            <input id="historyLimit" class="input num" type="number" min="5" max="500" step="1">
+            <span>prompts (starred ones are always kept)</span>
+          </div>
+          <label class="switch"><input id="showDetails" type="checkbox" role="switch"><span class="track"></span><span>Expand CO-STAR slots and scorecard by default</span></label>
+        </div>
+
+        <details class="card collapsible" id="advancedCard">
+          <summary class="card-summary">
+            <span class="card-title"><svg class="ico"><use href="#i-sliders"/></svg>Advanced</span>
+            <svg class="ico chev"><use href="#i-chevron"/></svg>
+          </summary>
+          <div class="collapsible-body">
+            <div class="field">
+              <label class="field-label" for="advTimeout">Timeout (seconds, 10 to 280)</label>
+              <input id="advTimeout" class="input num" type="number" min="10" max="280" step="5">
+            </div>
+            <div class="field">
+              <label class="field-label" for="advMaxTokens">Max output tokens (512 to 64000)</label>
+              <input id="advMaxTokens" class="input num" type="number" min="512" max="64000" step="256">
+            </div>
+            <div class="field">
+              <label class="field-label" for="advReasoning">Reasoning max tokens (1024 to 128000)</label>
+              <input id="advReasoning" class="input num" type="number" min="1024" max="128000" step="1024">
+            </div>
+            <p class="hint">Reasoning models use the reasoning budget, since thinking counts toward it.</p>
+            <div class="row">
+              <button id="advSave" class="btn btn-primary" type="button"><svg class="ico"><use href="#i-check"/></svg><span>Save</span></button>
+              <button id="advReset" class="btn btn-ghost" type="button"><svg class="ico"><use href="#i-undo"/></svg><span>Reset defaults</span></button>
+            </div>
+          </div>
+        </details>
+
+        <div class="card">
+          <h2 class="card-title"><svg class="ico"><use href="#i-keyboard"/></svg>Shortcuts &amp; tips</h2>
+          <ul class="shortcut-list">
+            <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd><span>Open PromptSmith AI</span></li>
+            <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Forge the prompt in the box</span></li>
+            <li><kbd>Right-click</kbd><span>Select text or click in a text box, then pick "Forge with PromptSmith AI"</span></li>
+            <li><kbd>From page</kbd><span>Grab the selection or the chat box text from the current tab</span></li>
+          </ul>
+          <button id="openShortcuts" class="btn btn-ghost" type="button"><svg class="ico"><use href="#i-keyboard"/></svg><span>Change keyboard shortcuts</span></button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Powered by <strong>Lyra v3</strong> · Diagnose → Slot → Build → Verify</span>
+      <span id="version" class="muted"></span>
+    </footer>
+  </div>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

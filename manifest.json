@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "PromptSmith AI",
+  "short_name": "PromptSmith",
+  "version": "1.0.0",
+  "description": "Forge rough ideas into precision prompts for ChatGPT, Claude, Gemini and coding agents. Built for software professionals.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": {
+    "default_title": "Open PromptSmith AI (Alt+Shift+P)",
+    "default_icon": { "16": "icons/icon16.png", "24": "icons/icon24.png", "32": "icons/icon32.png" }
+  },
+  "side_panel": { "default_path": "sidepanel/sidepanel.html" },
+  "background": { "service_worker": "background/sw.js", "type": "module" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+P" }, "description": "Open PromptSmith AI" } },
+  "permissions": ["sidePanel", "storage", "contextMenus", "scripting", "activeTab"],
+  "host_permissions": [
+    "https://api.groq.com/*", "https://api.openai.com/*", "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*", "https://api.deepseek.com/*", "https://api.mistral.ai/*",
+    "https://api.x.ai/*", "https://openrouter.ai/*", "https://api.inceptionlabs.ai/*",
+    "http://localhost:11434/*", "http://127.0.0.1:11434/*",
+    "https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://copilot.microsoft.com/*",
+    "https://chat.deepseek.com/*", "https://chat.mistral.ai/*", "https://grok.com/*", "https://www.perplexity.ai/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}

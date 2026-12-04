@@ -1,0 +1,542 @@
+<!doctype html>
+<!-- Source of docs/PromptSmith-AI-Guide.pdf. Build it with: python tools/guide/build_pdf.py -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PromptSmith AI · User Guide</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --grad: linear-gradient(135deg, #7C5CFF 0%, #C04BF2 55%, #FF7A59 100%);
+    --violet: #7C5CFF; --magenta: #C04BF2; --ember: #FF7A59;
+    --ink: #16152A; --muted: #5F5E7A; --line: #E3E1F0; --soft: #F6F5FB; --soft2: #EFEDF8;
+    --good: #16A34A; --warn: #B45309; --info: #0284C7;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font: 10pt/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #fff;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; padding: 16mm 17mm 14mm; position: relative; overflow: hidden;
+          page-break-after: always; break-after: page; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .page > .body { flex: 1; min-height: 0; }
+  .foot { display: flex; justify-content: space-between; font-size: 8pt; color: #9897B0; border-top: 1px solid var(--line); padding-top: 3mm; margin-top: 4mm; }
+  .run-head { position: absolute; top: 7mm; left: 17mm; right: 17mm; font-size: 8pt; color: #9897B0; display: flex; justify-content: space-between; }
+
+  h2 { font-size: 20pt; line-height: 1.15; margin: 0 0 5mm; padding-bottom: 2.5mm; border-bottom: 2.5px solid var(--ink);
+       display: flex; align-items: center; gap: 3.5mm; letter-spacing: -.01em; }
+  h2 .num { display: inline-grid; place-items: center; width: 8.5mm; height: 8.5mm; border-radius: 2.2mm; background: var(--grad); color: #fff; font-size: 12pt; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1.8mm; }
+  h3:first-child { margin-top: 0; }
+  p { margin: 0 0 2.5mm; }
+  .muted { color: var(--muted); }
+  .small { font-size: 8.5pt; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  code { background: var(--soft2); padding: .2mm 1.2mm; border-radius: 1mm; }
+  kbd { font-family: var(--mono); font-size: .85em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 1.2mm; padding: 0 1.4mm; background: #fff; }
+  b, strong { font-weight: 650; }
+
+  .two { display: grid; grid-template-columns: 64mm 1fr; gap: 8mm; align-items: start; }
+  .two.wide-img { grid-template-columns: 74mm 1fr; }
+  .shot { margin: 0; }
+  .shot img { width: 100%; display: block; border-radius: 3mm; box-shadow: 0 0 0 1px #D9D6EA, 0 2mm 5mm rgba(40,30,90,.12); }
+  .shot figcaption { font-size: 8pt; color: var(--muted); text-align: center; margin-top: 1.8mm; }
+  .stack > * + * { margin-top: 5mm; }
+
+  ol.callouts { list-style: none; margin: 0 0 4mm; padding: 0; counter-reset: c; }
+  ol.callouts li { counter-increment: c; position: relative; padding-left: 8mm; margin-bottom: 2.6mm; }
+  ol.callouts li::before { content: counter(c); position: absolute; left: 0; top: .2mm; width: 5.2mm; height: 5.2mm; border-radius: 50%;
+       background: var(--soft2); color: var(--violet); font-weight: 700; font-size: 8pt; display: grid; place-items: center; border: 1px solid #DCD6F7; }
+  ul.dots { margin: 0 0 3mm; padding-left: 4.5mm; }
+  ul.dots li { margin-bottom: 1.4mm; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 8.8pt; }
+  th { text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; padding: 1.6mm 2mm; border-bottom: 2px solid var(--ink); }
+  td { padding: 1.35mm 2mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  td.wrap { white-space: normal; }
+  table.tight td { padding: .9mm 2mm; font-size: 8.4pt; }
+
+  .files { background: var(--soft); border-left: 3px solid; border-image: var(--grad) 1; padding: 3mm 4mm; border-radius: 0 2mm 2mm 0; }
+  .files .label { font-size: 7.5pt; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 1.5mm; }
+  .files table td { border-bottom: 1px solid #E8E6F3; font-size: 8.4pt; padding: 1.3mm 1.5mm; }
+  .files table td:first-child { font-family: var(--mono); font-size: 7.8pt; color: #3E3B70; }
+
+  .note { background: #FFF7E8; border: 1px solid #F6D9A8; color: #7A4A06; border-radius: 2mm; padding: 2.8mm 3.5mm; font-size: 9pt; margin: 3mm 0; }
+  .tip { background: #F1EEFF; border: 1px solid #DCD6F7; color: #3E2F94; border-radius: 2mm; padding: 2.8mm 3.5mm; font-size: 9pt; margin: 3mm 0; }
+
+  .flow { display: grid; grid-template-columns: 1fr 5mm 1fr 5mm 1fr 5mm 1fr; align-items: stretch; margin: 2mm 0 5mm; }
+  .flow .arrow { display: grid; place-items: center; color: #A5A3BD; font-size: 12pt; }
+  .step { border: 1px solid var(--line); border-radius: 3mm; padding: 3mm; background: #fff; }
+  .step .tag { display: inline-block; font-size: 7pt; font-weight: 700; letter-spacing: .08em; padding: .5mm 2mm; border-radius: 5mm; margin-bottom: 1.5mm; }
+  .step b { display: block; font-size: 10pt; margin-bottom: 1mm; }
+  .step span { font-size: 8.4pt; color: var(--muted); line-height: 1.4; display: block; }
+  .t-violet { background: #EEEAFF; color: #5B3FE0; } .t-magenta { background: #F8E8FE; color: #9A2BC9; }
+  .t-ember { background: #FFEDE7; color: #C2410C; } .t-blue { background: #E3F4FD; color: #0369A1; } .t-green { background: #E3F8EA; color: #15803D; }
+
+  .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
+  .role h3 { margin: 3mm 0 1.5mm; display: flex; align-items: center; gap: 2mm; }
+  .role ul { list-style: none; padding: 0; margin: 0; font-size: 8.4pt; }
+  .role li { padding: 1.1mm 0; border-bottom: 1px solid var(--line); line-height: 1.35; }
+  .role li b { display: block; font-size: 8.8pt; }
+  .role li span { color: var(--muted); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .pill { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: .3mm 2mm; border-radius: 5mm; }
+  .p-good { background: #E3F8EA; color: #15803D; } .p-info { background: #E3F4FD; color: #0369A1; } .p-warn { background: #FFF1DB; color: #B45309; }
+
+  /* cover */
+  .cover { padding: 0; }
+  .cover .band { height: 6mm; background: #0A0A13; position: relative; }
+  .cover .band::after { content: ""; position: absolute; left: 0; top: 0; height: 100%; width: 38%; background: var(--grad); }
+  .cover .inner { padding: 30mm 20mm 0; flex: 1; display: flex; flex-direction: column; }
+  .brand-row { display: flex; align-items: center; gap: 8mm; }
+  .brand-row svg { width: 32mm; height: 32mm; filter: drop-shadow(0 3mm 6mm rgba(124,92,255,.35)); }
+  .cover h1 { font-size: 42pt; line-height: 1; margin: 0; letter-spacing: -.02em; }
+  .cover h1 .ai { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .cover .sub { font-size: 15pt; color: #3B3A55; margin-top: 3mm; }
+  .cover .lead { font-size: 11.5pt; color: var(--muted); max-width: 150mm; margin: 14mm 0 12mm; line-height: 1.6; }
+  .cover .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7mm; padding: 0 2mm; }
+  .cover .shots img { width: 100%; border-radius: 3mm; box-shadow: 0 0 0 1px #D9D6EA, 0 3mm 8mm rgba(40,30,90,.18); display: block; }
+  .cover .shots figcaption { text-align: center; font-size: 8pt; color: var(--muted); margin-top: 2mm; }
+  .cover .foot { margin: auto 20mm 12mm; font-size: 9pt; }
+</style>
+</head>
+<body>
+
+<!-- ======================= COVER ======================= -->
+<section class="page cover">
+  <div class="band"></div>
+  <div class="inner">
+    <div class="brand-row">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CFF"/><stop offset=".55" stop-color="#C04BF2"/><stop offset="1" stop-color="#FF7A59"/></linearGradient></defs>
+        <rect width="48" height="48" rx="13" fill="url(#g)"/>
+        <path d="M22 9.5c.9 6.3 3.2 8.6 9.5 9.5-6.3.9-8.6 3.2-9.5 9.5-.9-6.3-3.2-8.6-9.5-9.5 6.3-.9 8.6-3.2 9.5-9.5z" fill="#fff"/>
+        <path d="M34 26c.5 3.2 1.6 4.3 4.8 4.8-3.2.5-4.300 1.6-4.8 4.8-.5-3.2-1.6-4.3-4.8-4.8 3.2-.5 4.3-1.6 4.8-4.8z" fill="#fff" opacity=".85"/>
+        <rect x="10" y="35" width="18" height="3.4" rx="1.7" fill="#fff" opacity=".7"/>
+      </svg>
+      <div>
+        <h1>PromptSmith <span class="ai">AI</span></h1>
+        <div class="sub">User guide: features, screens and where the code lives</div>
+      </div>
+    </div>
+    <p class="lead">PromptSmith AI is a Chrome side-panel extension that turns a rough idea into a precise prompt for ChatGPT, Claude, Gemini or a coding agent. It is built for developers, SDETs and engineering managers. You bring your own API key; Groq's free tier is enough to start.</p>
+    <div class="shots">
+      <figure class="shot"><img src="images/04-forge-top.png" alt=""><figcaption>Forge: write roughly, pick a template</figcaption></figure>
+      <figure class="shot"><img src="images/13-result-top.png" alt=""><figcaption>Result: before and after, ready to copy</figcaption></figure>
+      <figure class="shot"><img src="images/16-library.png" alt=""><figcaption>Library: every prompt you forged</figcaption></figure>
+    </div>
+  </div>
+  <div class="foot"><span>By Darshan G Malleshappa · github.com/darshangm92/Promptsmith-AI</span><span>Version 1.0.0 · December 2026</span></div>
+</section>
+
+<!-- ======================= 1. AT A GLANCE ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">1</span>How it works at a glance</h2>
+    <p>The app lives in Chrome's side panel, so it stays open next to the chat site or app you are working in. You work left to right through the tabs. <b>Settings</b> is a one-time setup.</p>
+    <div class="flow">
+      <div class="step"><span class="tag t-violet">FORGE</span><b>Write roughly</b><span>Type an idea or pick a role template. Prompt health scores it as you type.</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><span class="tag t-magenta">ANSWER</span><b>Fill the gaps</b><span>In Detail mode, Lyra may ask up to 3 questions, with one-click answers.</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><span class="tag t-ember">RESULT</span><b>Use the prompt</b><span>Fill placeholders, then Copy, Insert in page or Open in a chat site.</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><span class="tag t-blue">LIBRARY</span><b>Reuse it</b><span>Search, star and export every prompt you forged.</span></div>
+    </div>
+    <p><span class="pill p-good">SETTINGS</span>&nbsp; Add your <b>Groq API key</b> once (free). OpenAI, Anthropic, Gemini, DeepSeek, Mistral, xAI, OpenRouter, Inception Labs and a local Ollama also work.</p>
+    <p class="muted small">The optimizer is <b>Lyra</b>, which follows the LYRA v3 method: <b>Diagnose → Slot (CO-STAR) → Build → Verify</b>. Lyra rewrites your prompt; it never runs it. The only place a prompt actually runs is the optional <b>Test drive</b>.</p>
+
+    <h3>Where things live in the project</h3>
+    <table>
+      <tr><th>Folder / file</th><th>What it contains</th></tr>
+      <tr><td><code>manifest.json</code></td><td>The extension definition: name, version, icons, permissions and the API domains it may call.</td></tr>
+      <tr><td><code>sidepanel/</code></td><td><b>Everything you see.</b> The panel layout (HTML), the look (CSS) and one script per tab.</td></tr>
+      <tr><td><code>background/</code></td><td>The engine (service worker): stores keys, runs the Forge and Test drive jobs, keeps long runs alive.</td></tr>
+      <tr><td><code>background/llm/</code></td><td>One adapter per API style (<code>providers/openai.js</code>, <code>anthropic.js</code>, <code>gemini.js</code>, <code>compat.js</code>), plus timeouts, retries and error messages.</td></tr>
+      <tr><td><code>background/prompts/</code></td><td>The Lyra instructions sent to the model (<code>lyra.js</code>).</td></tr>
+      <tr><td><code>shared/</code></td><td>Code used by both the panel and the engine: settings and defaults, the provider list, prices, the Prompt health scorer, templates and reply parsing.</td></tr>
+      <tr><td><code>icons/</code> · <code>tools/</code></td><td>Toolbar icons, the script that draws them, and the scripts that build this guide.</td></tr>
+      <tr><td><code>tests/</code> · <code>docs/</code></td><td>Unit tests (<code>npm test</code>) and this guide (<code>docs/guide/</code> is its source).</td></tr>
+    </table>
+
+    <h3>How a request travels</h3>
+    <table>
+      <tr><th>Step</th><th>What happens</th><th>File</th></tr>
+      <tr><td>1</td><td class="wrap">You press <b>Forge prompt</b> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</td><td><code>sidepanel/forge.js</code></td></tr>
+      <tr><td>2</td><td class="wrap">The panel opens a job with the background engine and pings it every 20 s so Chrome does not stop it.</td><td><code>sidepanel/job.js</code>, <code>background/jobs.js</code></td></tr>
+      <tr><td>3</td><td class="wrap">The engine adds the Lyra instructions and calls your provider (Groq by default) with your key.</td><td><code>background/optimize.js</code>, <code>background/llm/callModel.js</code></td></tr>
+      <tr><td>4</td><td class="wrap">The JSON reply is repaired if needed, checked, saved to the Library and shown on the Result tab.</td><td><code>shared/result.js</code>, <code>sidepanel/result-tab.js</code></td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>2</span></div>
+</section>
+
+<!-- ======================= 2. INSTALL ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">2</span>Install from GitHub and first run</h2>
+    <div class="two" style="grid-template-columns: 58mm 1fr">
+      <div class="stack">
+        <figure class="shot"><img src="images/01-first-run.png" alt=""><figcaption>First open: the amber pill asks for a Groq key</figcaption></figure>
+        <figure class="shot"><img src="images/02-settings-key.png" alt=""><figcaption>Saved: the key shows as dots and is never shown again</figcaption></figure>
+      </div>
+      <div>
+        <h3>Get the code</h3>
+        <ol class="callouts">
+          <li>Open <b>github.com/darshangm92/Promptsmith-AI</b>, click the green <b>Code</b> button, then <b>Download ZIP</b>. Unzip it somewhere you will keep it, for example <code>Documents\Promptsmith-AI</code>.<br><span class="muted small">Or with Git: <code>git clone https://github.com/darshangm92/Promptsmith-AI.git</code></span></li>
+        </ol>
+        <h3>Load it in Chrome (116 or newer)</h3>
+        <ol class="callouts" start="2" style="counter-reset: c 1">
+          <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
+          <li>Click <b>Load unpacked</b> and select the folder that contains <code>manifest.json</code>. If you downloaded the ZIP, that is the inner <code>Promptsmith-AI-main</code> folder.</li>
+          <li>Click the puzzle-piece icon in the toolbar and <b>pin</b> PromptSmith AI. Click its icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, to open the side panel.</li>
+        </ol>
+        <h3>Add a free Groq key</h3>
+        <ol class="callouts" start="5" style="counter-reset: c 4">
+          <li>Create a key at <b>console.groq.com/keys</b> (free account).</li>
+          <li>In the panel, open <b>Settings</b>, paste the key into <b>Groq API key</b> and click <b>Save</b>. PromptSmith tests it straight away and lists your models. The header pill turns green.</li>
+        </ol>
+        <div class="note">Microsoft Edge, Brave and other Chromium browsers work the same way: use <code>edge://extensions</code> or <code>brave://extensions</code>.</div>
+      </div>
+    </div>
+    <h3>Updating</h3>
+    <p>Download the new ZIP (or run <code>git pull</code>), replace the folder, then click the reload icon on the PromptSmith AI card in <code>chrome://extensions</code> and reopen the panel. Your keys, settings and Library are kept.</p>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>3</span></div>
+</section>
+
+<!-- ======================= 3. FORGE TAB ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">3</span>Header, tabs and the Forge tab</h2>
+    <div class="two">
+      <figure class="shot"><img src="images/04-forge-top.png" alt=""><figcaption>Forge tab with a rough prompt typed in</figcaption></figure>
+      <div>
+        <h3>What you see</h3>
+        <ol class="callouts">
+          <li><b>Header</b>: the PromptSmith AI mark, the <b>engine pill</b> (green dot with the provider and model when ready, amber "Add Groq key" when not; click it to change the engine) and the sun/moon theme switch.</li>
+          <li><b>Tabs</b>: Forge, Result, Library, Settings. The active tab is filled with the brand gradient. Arrow keys move between tabs.</li>
+          <li><b>Your rough prompt</b>: type as roughly as you like. <b>From page</b> grabs the selected text or chat box from the current tab, <b>Paste</b> reads the clipboard, <b>Clear</b> empties the box (with Undo). The draft is saved as you type.</li>
+          <li><b>Prompt health</b>: a live 0 to 100 score with CO-STAR chips and the top 3 tips. It runs on your computer, with no API call. See section 5.</li>
+          <li><b>Quick start</b>: pick your role, then a template. See section 4.</li>
+          <li><b>Forge prompt</b>: always visible at the bottom. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> does the same.</li>
+        </ol>
+        <div class="files">
+          <div class="label">Files behind this screen</div>
+          <table>
+            <tr><td>sidepanel/sidepanel.html</td><td>Layout of the header, tabs and every card</td></tr>
+            <tr><td>sidepanel/main.js</td><td>Starts each part of the panel</td></tr>
+            <tr><td>sidepanel/ui.js</td><td>Tabs, toasts, buttons and the theme</td></tr>
+            <tr><td>sidepanel/forge.js</td><td>Prompt box, health, templates, Forge button</td></tr>
+            <tr><td>sidepanel/engine.js</td><td>The engine pill and Engine card</td></tr>
+            <tr><td>sidepanel/page.js</td><td>From page, Insert in page, Open in</td></tr>
+            <tr><td>shared/analyzer.js</td><td>The Prompt health score</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="tip">Right-click selected text (or a text box) on any page and choose <b>Forge with PromptSmith AI</b> to load it straight into the Forge tab.</div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>4</span></div>
+</section>
+
+<!-- ======================= 4. QUICK START ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">4</span>Quick start templates by role</h2>
+    <p>The Quick start card has a <b>Developer / SDET / Manager</b> switch. Each role has 10 templates built around Agile work. Click one to fill the prompt box: the first <code>[bracket]</code> is selected, so you can type straight over it. The template also sets the right request type, and the target for coding-agent tasks. The panel remembers your role.</p>
+    <div class="roles">
+      <div class="role">
+        <figure class="shot"><img src="images/07-quickstart-dev.png" alt=""></figure>
+        <h3>🧑‍💻 Developer</h3>
+        <ul>
+          <li><b>Story to tasks</b><span>Split a user story into estimated dev tasks</span></li>
+          <li><b>Tech design</b><span>Approach, 2 alternatives, rollout behind a flag</span></li>
+          <li><b>Agent task</b><span>A brief for Copilot, Cursor or Claude Code</span></li>
+          <li><b>Debug an error</b><span>Stack trace in, likely cause and fix out</span></li>
+          <li><b>Code review</b><span>Bugs, security, performance, prioritised</span></li>
+          <li><b>Unit tests</b><span>Happy path, edge cases and errors</span></li>
+          <li><b>Refactor</b><span>Pay down tech debt, same behaviour</span></li>
+          <li><b>SQL query</b><span>PostgreSQL, MySQL or SOQL</span></li>
+          <li><b>PR description</b><span>What, why, how it was tested, risks</span></li>
+          <li><b>Root cause</b><span>Blameless incident write-up with 5 whys</span></li>
+        </ul>
+      </div>
+      <div class="role">
+        <figure class="shot"><img src="images/06-quickstart-sdet.png" alt=""></figure>
+        <h3>🧪 SDET</h3>
+        <ul>
+          <li><b>Test plan</b><span>Sprint scope; what to automate vs test by hand</span></li>
+          <li><b>BDD scenarios</b><span>Given / When / Then, plus questions for the PO</span></li>
+          <li><b>Playwright test</b><span>Page objects and web-first assertions</span></li>
+          <li><b>API tests</b><span>Status codes, schema, auth, boundaries</span></li>
+          <li><b>Fix flaky test</b><span>Find the cause, make it deterministic</span></li>
+          <li><b>Test data</b><span>Valid, boundary, invalid and edge records</span></li>
+          <li><b>Regression set</b><span>Choose what to retest by risk</span></li>
+          <li><b>Bug report</b><span>Steps, expected vs actual, severity</span></li>
+          <li><b>CI test run</b><span>GitHub Actions: shards, retry, reports</span></li>
+          <li><b>Load test</b><span>k6, JMeter or Locust with thresholds</span></li>
+        </ul>
+      </div>
+      <div class="role">
+        <figure class="shot"><img src="images/08-quickstart-manager.png" alt=""></figure>
+        <h3>📋 Manager</h3>
+        <ul>
+          <li><b>Sprint plan</b><span>Capacity, sprint goal, what fits</span></li>
+          <li><b>User stories</b><span>Sprint-sized, with acceptance criteria</span></li>
+          <li><b>Rank backlog</b><span>RICE, WSJF or MoSCoW with reasons</span></li>
+          <li><b>Status report</b><span>Red/amber/green, risks, decisions needed</span></li>
+          <li><b>Sprint metrics</b><span>Velocity, cycle time, escaped defects</span></li>
+          <li><b>Retrospective</b><span>Themes and 3 actions with owners</span></li>
+          <li><b>Go / no-go</b><span>Release recommendation from test results</span></li>
+          <li><b>RAID log</b><span>Risks, assumptions, issues, dependencies</span></li>
+          <li><b>1:1 prep</b><span>Talking points and fair, specific feedback</span></li>
+          <li><b>Exec email</b><span>Explain a technical issue to non-technical people</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="files" style="margin-top:5mm">
+      <div class="label">Files behind this card</div>
+      <table>
+        <tr><td>shared/templates.js</td><td>The roles and all 30 templates. Edit a template's <code>text</code>, or move it to another role by changing its <code>role</code>.</td></tr>
+        <tr><td>sidepanel/forge.js</td><td>The role switch, the template grid and what a click does</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>5</span></div>
+</section>
+
+<!-- ======================= 5. HEALTH, SETTINGS, ENGINE ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">5</span>Prompt health, Forge settings and Engine</h2>
+    <div class="grid2">
+      <div class="stack">
+        <figure class="shot" style="width:66mm;margin-left:auto;margin-right:auto"><img src="images/05-health.png" alt=""><figcaption>Prompt health for a vague one-line prompt</figcaption></figure>
+        <div>
+          <h3>Prompt health</h3>
+          <p>The ring shows how complete your prompt is. Each chip is one ingredient of a good prompt: <b>Role</b>, the CO-STAR letters (<b>C</b>ontext, <b>O</b>bjective, <b>S</b>tyle, <b>T</b>one, <b>A</b>udience, <b>R</b>esponse format), <b>Rules</b> (constraints) and <b>Ex</b> (examples).</p>
+          <p class="small muted">Filled chip = found · solid outline = partly there · dashed = missing. Hover a chip to see its name.</p>
+          <p>You don't need a high score before forging: Lyra fills what you leave out. The Result tab shows the score <b>before and after</b>.</p>
+        </div>
+        <figure class="shot" style="width:76mm;margin-left:auto;margin-right:auto"><img src="images/11-forging.png" alt=""><figcaption>While forging: the stepper shows Diagnose, Slot, Build and Verify</figcaption></figure>
+      </div>
+      <div class="stack">
+        <figure class="shot" style="width:56mm;margin-left:auto;margin-right:auto"><img src="images/09-forge-settings.png" alt=""><figcaption>Forge settings</figcaption></figure>
+        <div>
+          <h3>Forge settings</h3>
+          <ul class="dots">
+            <li><b>Target AI</b>: who will read the prompt. Lyra adapts the style for ChatGPT, Claude, Gemini, a coding agent or any LLM.</li>
+            <li><b>Mode</b>: <b>Basic</b> gives an instant prompt with smart defaults. <b>Detail</b> lets Lyra ask up to 3 questions first. <b>Auto</b> lets Lyra choose.</li>
+            <li><b>Request type</b>: Technical, Complex-agentic, Educational, Creative or Content-generation. Leave it on Auto-detect if unsure.</li>
+            <li><b>Extra notes for Lyra</b>: house style, versions, things to avoid.</li>
+          </ul>
+        </div>
+        <figure class="shot" style="width:46mm;margin-left:auto;margin-right:auto"><img src="images/10-engine.png" alt=""><figcaption>Engine card</figcaption></figure>
+        <div>
+          <h3>Engine</h3>
+          <p>Pick the <b>Provider</b> and <b>Model</b> that run Lyra, with its price per million tokens. ↻ loads the models on your key; <b>Custom model id</b> takes any model. <b>Temperature</b> and <b>Reasoning effort</b> show only where supported.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>6</span></div>
+</section>
+
+<!-- ======================= 6. QUESTIONS + RESULT ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">6</span>Detail questions and the Result tab</h2>
+    <div class="grid2">
+      <figure class="shot" style="width:50mm;margin-left:auto;margin-right:auto"><img src="images/12-questions.png" alt=""><figcaption>Detail mode: Lyra asks before it writes</figcaption></figure>
+      <figure class="shot" style="width:50mm;margin-left:auto;margin-right:auto"><img src="images/13-result-top.png" alt=""><figcaption>The optimized prompt with highlighted placeholders</figcaption></figure>
+    </div>
+    <h3>What you see</h3>
+    <ol class="callouts">
+      <li><b>Lyra needs a few details</b> (Detail mode only): click a suggestion chip or type an answer, then <b>Continue forging</b>. <b>Use defaults</b> skips the questions and forges in Basic mode.</li>
+      <li><b>Summary</b>: mode, request type and target, the health score <b>before → after</b>, and a line with the provider, model, time, tokens and cost of this run.</li>
+      <li><b>Optimized prompt</b>: <b>Copy</b>; <b>Insert in page</b> (puts it in the chat box of the current tab); <b>Open in ▾</b> (opens ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek, Le Chat or Grok and pre-fills the box); <b>Download</b> as Markdown. PromptSmith never presses send for you. The ☆ stars the prompt in the Library.</li>
+      <li><b>Placeholders</b>: anything Lyra could not know is marked in amber, like <code>[APP URL]</code>, instead of being made up. Fill them in on the next card. <b>Show my original</b> switches back to your rough prompt to compare.</li>
+          </ol>
+    <div class="files">
+      <div class="label">Files behind this screen</div>
+      <table>
+        <tr><td>sidepanel/result-tab.js</td><td>Questions, the result view, placeholders, refine and test drive</td></tr>
+        <tr><td>background/optimize.js</td><td>Runs a forge from start to finish</td></tr>
+        <tr><td>background/prompts/lyra.js</td><td>The Lyra instructions and the reply format</td></tr>
+        <tr><td>shared/result.js</td><td>Repairs and checks the model's JSON reply</td></tr>
+        <tr><td>shared/pricing.js</td><td>The cost shown for the run</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>7</span></div>
+</section>
+
+<!-- ======================= 7. RESULT DETAILS ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">7</span>Placeholders, checks, Refine and Test drive</h2>
+    <div class="grid2">
+      <div class="stack">
+        <figure class="shot" style="width:60mm;margin-left:auto;margin-right:auto"><img src="images/14a-placeholders.png" alt=""><figcaption>Type the real values, then Apply to prompt</figcaption></figure>
+        <p><b>Fill the placeholders</b>: values turn green in the prompt and are used by Copy, Insert, Open in, Download, Refine and Test drive. They are saved with the Library entry.</p>
+        <figure class="shot" style="width:66mm;margin-left:auto;margin-right:auto"><img src="images/14c-scorecard.png" alt=""><figcaption>Verification scorecard</figcaption></figure>
+        <p><b>Verification scorecard</b>: Lyra checks its own prompt against the criteria it set, and notes any remaining risk. <b>Pro tip</b> and <b>Diagnosis &amp; assumptions</b> follow it.</p>
+        <figure class="shot" style="width:60mm;margin-left:auto;margin-right:auto"><img src="images/14d-refine.png" alt=""><figcaption>Refine with a chip or your own words</figcaption></figure>
+      </div>
+      <div class="stack">
+        <figure class="shot" style="width:62mm;margin-left:auto;margin-right:auto"><img src="images/14b-slots.png" alt=""><figcaption>CO-STAR slots</figcaption></figure>
+        <p><b>CO-STAR slots</b>: what Lyra put in each part of the prompt. <span class="pill p-good">green</span> came from you, <span class="pill p-info">blue</span> is a smart default, <span class="pill p-warn">amber</span> is a placeholder for you to fill.</p>
+        <figure class="shot" style="width:52mm;margin-left:auto;margin-right:auto"><img src="images/15-test-drive.png" alt=""><figcaption>Test drive answer, rendered as Markdown</figcaption></figure>
+        <p><b>Refine</b>: one click ("Make it shorter", "Add edge cases and negative constraints", …) or type your own change and press Enter. Each refinement is a new Library entry, so earlier versions stay.</p>
+        <p><b>Test drive</b>: runs the optimized prompt, and your original if the switch is on, on your current engine, so you can compare the answers. This is the only feature that runs a prompt, and it uses tokens on your key.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>8</span></div>
+</section>
+
+<!-- ======================= 8. LIBRARY + SETTINGS ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">8</span>Library and Settings</h2>
+    <div class="grid2">
+      <div class="stack">
+        <figure class="shot" style="width:62mm;margin-left:auto;margin-right:auto"><img src="images/16-library.png" alt=""><figcaption>Three entries: a forge, a refinement and a starred prompt</figcaption></figure>
+        <div>
+          <h3>Library</h3>
+          <ul class="dots">
+            <li>Every forged prompt, newest first, with its after-score, target, mode, type and model. A ↻ marks a refinement.</li>
+            <li><b>Search</b> the rough and optimized text, target and model. Filter <b>All</b> or <b>★ Starred</b>.</li>
+            <li>Click an entry to open it on the Result tab. Star, copy or delete it (delete has Undo).</li>
+            <li><b>Export JSON</b> or <b>Export Markdown</b>. <b>Clear unstarred</b> keeps your stars.</li>
+          </ul>
+        </div>
+        <div class="files" >
+      <div class="label">Files behind these screens</div>
+      <table>
+        <tr><td>sidepanel/library-tab.js</td><td>Search, filter, star, delete, export</td></tr>
+        <tr><td>sidepanel/settings-tab.js</td><td>Key rows, Ollama test, storage, appearance, advanced</td></tr>
+        <tr><td>background/settings.js</td><td>Where keys are stored; Remember keys</td></tr>
+        <tr><td>shared/providers.js</td><td>Provider list, "Get a key" links, starter models</td></tr>
+      </table>
+    </div>
+      </div>
+      <div class="stack">
+        <figure class="shot" style="width:52mm;margin-left:auto;margin-right:auto"><img src="images/03-settings.png" alt=""><figcaption>Settings</figcaption></figure>
+        <div>
+          <h3>Settings</h3>
+          <ol class="callouts">
+            <li><b>Groq API key</b>: Save runs a test and reports how many models the key can use. <b>Get a key ↗</b> opens Groq's console.</li>
+            <li><b>More providers</b>: the same key row for 8 other providers.</li>
+            <li><b>Ollama</b>: free local models, no key. Setup steps and a <b>Test connection</b> button.</li>
+            <li><b>Key storage</b>: <b>Remember keys</b> on keeps keys after a restart; off forgets them when Chrome closes. <b>Clear all keys</b>.</li>
+            <li><b>Appearance &amp; library</b>, <b>Advanced</b> (timeout, output token limits) and <b>Shortcuts</b>.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>9</span></div>
+</section>
+
+<!-- ======================= 9. REFERENCE ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">9</span>Models, privacy and quick reference</h2>
+    <h3>Groq models offered (free tier available)</h3>
+    <table>
+      <tr><th>Model</th><th>Context / max output</th><th>Price per 1M tokens (in / out)</th><th>Use it for</th></tr>
+      <tr><td><code>openai/gpt-oss-120b</code> <span class="pill p-good">Default</span></td><td>131K / 65K</td><td>$0.15 / $0.60</td><td class="wrap">Best quality for forging prompts</td></tr>
+      <tr><td><code>openai/gpt-oss-20b</code></td><td>131K / 65K</td><td>$0.075 / $0.30</td><td class="wrap">Faster and cheaper</td></tr>
+      <tr><td><code>qwen/qwen3.8-27b</code> <span class="pill p-warn">Preview</span></td><td>131K / 16K</td><td>$0.80 / $4.00</td><td class="wrap">Alternative; preview models can be withdrawn</td></tr>
+    </table>
+    <p class="small muted" style="margin-top:2mm">A typical forge uses about 4,000 input and 1,000 output tokens: well under one US cent on gpt-oss-120b. Starter models and prices are current as of December 2026; the live list (↻) is the source of truth.</p>
+
+    <div class="grid2" style="margin-top:3mm">
+      <div>
+        <h3>Privacy</h3>
+        <ul class="dots small">
+          <li>Keys stay in this browser and go only to that provider's API, from the background worker. A saved key is never shown again.</li>
+          <li>Your Library lives only in this browser. Nothing is sent to a model except the request you are making.</li>
+          <li>No telemetry, no remote code, no third-party scripts. Insert and Open in never press send.</li>
+          <li>A page is read only when you click <b>From page</b> or use the right-click menu.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>"I want to change…"</h3>
+        <table class="tight">
+          <tr><th>Change</th><th>Edit</th></tr>
+          <tr><td class="wrap">A screen's text or layout</td><td><code>sidepanel/sidepanel.html</code></td></tr>
+          <tr><td class="wrap">Colours and spacing</td><td><code>sidepanel/sidepanel.css</code></td></tr>
+          <tr><td class="wrap">Quick start templates</td><td><code>shared/templates.js</code></td></tr>
+          <tr><td class="wrap">Providers and models</td><td><code>shared/providers.js</code></td></tr>
+          <tr><td class="wrap">A model's price</td><td><code>shared/pricing.js</code></td></tr>
+          <tr><td class="wrap">What Lyra is told</td><td><code>background/prompts/lyra.js</code></td></tr>
+          <tr><td class="wrap">Default settings</td><td><code>shared/constants.js</code></td></tr>
+          <tr><td class="wrap">App name, version, icon</td><td><code>manifest.json</code></td></tr>
+        </table>
+        <p class="small muted" style="margin-top:2mm">After changing any file, click reload on the PromptSmith AI card in <code>chrome://extensions</code> and reopen the panel. Run <code>npm test</code> to check the shared logic.</p>
+      </div>
+    </div>
+
+    <h3>All providers</h3>
+    <table class="tight">
+      <tr><th>Provider</th><th>Get a key</th><th>Notes</th></tr>
+      <tr><td><b>Groq</b></td><td><code>console.groq.com/keys</code></td><td class="wrap">Free tier. Recommended start.</td></tr>
+      <tr><td><b>OpenAI</b></td><td><code>platform.openai.com/api-keys</code></td><td class="wrap">Chat Completions models only.</td></tr>
+      <tr><td><b>Anthropic</b></td><td><code>platform.claude.com/settings/keys</code></td><td class="wrap">Uses effort, not temperature.</td></tr>
+      <tr><td><b>Google Gemini</b></td><td><code>aistudio.google.com/apikey</code></td><td class="wrap">Key sent in a header.</td></tr>
+      <tr><td><b>DeepSeek</b></td><td><code>platform.deepseek.com/api_keys</code></td><td class="wrap">Price shown as n/a.</td></tr>
+      <tr><td><b>Mistral AI</b></td><td><code>console.mistral.ai/api-keys</code></td><td class="wrap">Price shown as n/a.</td></tr>
+      <tr><td><b>xAI Grok</b></td><td><code>console.x.ai</code></td><td class="wrap">Price shown as n/a.</td></tr>
+      <tr><td><b>OpenRouter</b></td><td><code>openrouter.ai/keys</code></td><td class="wrap">Hundreds of models, live prices.</td></tr>
+      <tr><td><b>Inception Labs</b></td><td><code>platform.inceptionlabs.ai</code></td><td class="wrap">Mercury models, very fast.</td></tr>
+      <tr><td><b>Ollama (local)</b></td><td><code>ollama.com/download</code></td><td class="wrap">No key, no cost, runs locally.</td></tr>
+    </table>
+
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>10</span></div>
+</section>
+
+<!-- ======================= 10. TROUBLESHOOTING ======================= -->
+<section class="page">
+  <div class="body">
+    <h2><span class="num">10</span>Troubleshooting</h2>
+    <div class="two" style="grid-template-columns: 1fr 58mm">
+      <table>
+        <tr><th>Message or problem</th><th>What to do</th></tr>
+        <tr><td class="wrap"><b>"The API key was rejected."</b></td><td class="wrap">The key is wrong, expired or for another provider. Paste it again in Settings and click Save; the automatic test tells you if it works.</td></tr>
+        <tr><td class="wrap"><b>"Model not found."</b></td><td class="wrap">That model isn't on your key. Press ↻ in the Engine card and pick one from <b>All models on your key</b>, or clear the Custom model id.</td></tr>
+        <tr><td class="wrap"><b>"Request timed out."</b></td><td class="wrap">Reasoning models can be slow. Try a faster model, lower the reasoning effort, or raise the timeout in Settings › Advanced.</td></tr>
+        <tr><td class="wrap"><b>"Hit its output limit before returning any text."</b></td><td class="wrap">Raise Max output tokens or Reasoning max tokens in Settings › Advanced, or lower the reasoning effort.</td></tr>
+        <tr><td class="wrap"><b>Ollama errors</b></td><td class="wrap">403 or "refused": set <code>OLLAMA_ORIGINS=chrome-extension://*</code> and restart Ollama. "Can't reach": run <code>ollama serve</code>. Missing model: <code>ollama pull &lt;model&gt;</code>.</td></tr>
+        <tr><td class="wrap"><b>"Chrome doesn't let extensions read this kind of page"</b></td><td class="wrap">Chrome blocks <code>chrome://</code> pages, the Web Store and PDFs. Open a normal web page.</td></tr>
+        <tr><td class="wrap"><b>"Click the button again to let PromptSmith access this page."</b></td><td class="wrap">Chrome needs a fresh click to show its permission prompt.</td></tr>
+        <tr><td class="wrap"><b>"The request was interrupted."</b></td><td class="wrap">Chrome restarted the background worker mid-request. Click Forge again.</td></tr>
+        <tr><td class="wrap"><b>Load unpacked says "Manifest file is missing"</b></td><td class="wrap">You picked the outer folder. Select the folder that directly contains <code>manifest.json</code>.</td></tr>
+        <tr><td class="wrap"><b>The panel doesn't show a change you made</b></td><td class="wrap">Click reload on the extension card in <code>chrome://extensions</code>, then close and reopen the panel.</td></tr>
+      </table>
+      <div>
+      <figure class="shot"><img src="images/17-light.png" alt=""><figcaption>Prefer light? Use the sun/moon button or Settings › Theme</figcaption></figure>
+        <div style="margin-top:5mm">
+        <h3>Shortcuts</h3>
+    <table class="tight">
+          <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Open the panel</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Forge the prompt in the box</td></tr>
+          <tr><td>Right-click</td><td>Forge with PromptSmith AI</td></tr>
+          <tr><td>Arrow keys</td><td>Move between tabs and options</td></tr>
+        </table>
+        </div>
+      </div>
+    </div>
+    <div class="tip">Something failed and the message isn't enough? Error banners have a <b>Copy details</b> button. It copies a report (with keys removed) that you can paste into a GitHub issue.</div>
+  </div>
+  <div class="foot"><span>PromptSmith AI · User Guide</span><span>11</span></div>
+</section>
+
+</body>
+</html>
