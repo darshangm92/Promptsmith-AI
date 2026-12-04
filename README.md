@@ -33,6 +33,7 @@ You bring your own API key. **Groq's free tier is enough to start**, and nothing
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Author](#author)
+- [License](#license)
 
 ## Install
 
@@ -225,3 +226,7 @@ The capture script uses sample replies, never a real key, and spends no tokens.
 **Darshan G Malleshappa** ([@darshangm92](https://github.com/darshangm92))
 
 Issues and suggestions are welcome on the [issue tracker](https://github.com/darshangm92/Promptsmith-AI/issues).
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright © 2026 Darshan G Malleshappa.
