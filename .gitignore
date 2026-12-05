@@ -1,5 +1,9 @@
-# Internal build specification (not published)
+# Internal build specification, improvement plan and release reports (not published)
 Build_Spec.md
+docs/v1.1-improvements.md
+docs/release-*-report.md
+docs/release-*/
+PROGRESS.md
 
 # Dependencies and package-manager logs
 node_modules/
@@ -17,7 +21,14 @@ __pycache__/
 .venv/
 venv/
 
-# Packaged extension builds
+# Playwright E2E output (QA-01, Release D): reports, traces, recorded videos
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Packaged extension builds (npm run package writes dist/)
+dist/
 *.zip
 *.crx
 *.pem

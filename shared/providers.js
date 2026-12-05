@@ -128,6 +128,50 @@ export const PROVIDERS = Object.freeze({
 
 export const PROVIDER_IDS = Object.freeze(Object.keys(PROVIDERS));
 
+/** FRG-03: short provider names for the header pill. */
+const SHORT_NAMES = Object.freeze({
+  groq: "Groq", openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", deepseek: "DeepSeek",
+  mistral: "Mistral", xai: "xAI", openrouter: "OpenRouter", inception: "Inception", ollama: "Ollama",
+});
+
+export function shortLabel(id) {
+  return SHORT_NAMES[id] || getProvider(id)?.label || String(id || "");
+}
+
+/**
+ * FRG-03: shorten a model id from the middle ("gemini-2.5-…-preview"), keeping both ends readable.
+ * Returns the id unchanged when it already fits in `max` characters.
+ */
+export function middleTruncate(value, max = 22) {
+  const text = String(value || "");
+  if (text.length <= max) return text;
+  const room = Math.max(2, max - 1);
+  const head = Math.ceil(room / 2);
+  const tail = Math.floor(room / 2);
+  return `${text.slice(0, head)}…${text.slice(text.length - tail)}`;
+}
+
+/** FRG-03: models that are routers rather than listed ids, so they are never stale. */
+const NEVER_STALE = new Set(["openrouter/auto"]);
+
+/**
+ * FRG-03: is the selected model missing from the provider's live list?
+ * Returns null when it is fine or when there is no live list to compare with, otherwise
+ * {kind, message}: kind "custom" (a custom id, soft note), "local" (Ollama) or "missing" (picker model).
+ */
+export function staleModel({ provider, model, custom = false, live = false, liveIds = [] }) {
+  if (!live || !Array.isArray(liveIds) || !liveIds.length || !model) return null;
+  if (NEVER_STALE.has(model) || liveIds.includes(model)) return null;
+  if (provider === "ollama") return { kind: "local", message: `Model not found locally. Run: ollama pull ${model}` };
+  if (custom) return { kind: "custom", message: "This model wasn't found in the latest provider list. It may still be valid." };
+  return { kind: "missing", message: "This model is no longer on your key. Pick a current one." };
+}
+
+/** FRG-03: the model to recommend instead: the first starter model on the live list, else the first live id. */
+export function recommendedModel(seed = [], liveIds = []) {
+  return seed.find((id) => liveIds.includes(id)) || liveIds[0] || null;
+}
+
 export function getProvider(id) {
   return Object.prototype.hasOwnProperty.call(PROVIDERS, id) ? PROVIDERS[id] : null;
 }

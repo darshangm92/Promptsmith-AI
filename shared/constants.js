@@ -101,7 +101,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepHistory: true,
   historyLimit: 50,
   showDetails: true,
+  quickStart: "auto",
+  forgeCount: 0,
 });
+
+/** FRG-02: Quick start collapses on its own after this many successful forges, unless the user chose. */
+export const QUICK_START_AUTO_COLLAPSE = 5;
+const QUICK_START_STATES = ["auto", "open", "closed"];
 
 function clampNum(value, min, max, fallback) {
   const n = Number(value);
@@ -136,7 +142,26 @@ export function normalizeSettings(raw) {
     keepHistory: src.keepHistory !== false,
     historyLimit: clampNum(src.historyLimit, HISTORY_LIMITS.min, HISTORY_LIMITS.max, d.historyLimit),
     showDetails: src.showDetails !== false,
+    quickStart: QUICK_START_STATES.includes(src.quickStart) ? src.quickStart : d.quickStart,
+    forgeCount: clampNum(src.forgeCount, 0, 1e9, d.forgeCount),
   };
+}
+
+/**
+ * FRG-02: is the Quick start card collapsed? An explicit user choice wins; on "auto" it collapses after
+ * QUICK_START_AUTO_COLLAPSE successful forges.
+ */
+export function quickStartCollapsed(s) {
+  if (s.quickStart === "open") return false;
+  if (s.quickStart === "closed") return true;
+  return (s.forgeCount || 0) >= QUICK_START_AUTO_COLLAPSE;
+}
+
+/** FRG-02: one-line summary of the forge settings shown above the Forge button. */
+export function forgeSummary(s) {
+  const mode = MODES.find((m) => m.id === s.mode)?.label || s.mode;
+  const type = s.requestType === "Auto-detect" ? "auto-detect" : s.requestType;
+  return `For ${targetLabel(s.targetAI)} · ${mode} mode · Type: ${type}`;
 }
 
 export function targetLabel(id) {

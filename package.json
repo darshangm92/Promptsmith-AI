@@ -1,6 +1,6 @@
 {
   "name": "promptsmith-ai",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "PromptSmith AI Chrome extension. Dev tooling only: no runtime dependencies.",
   "author": "Darshan G Malleshappa",

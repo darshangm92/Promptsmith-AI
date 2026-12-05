@@ -247,6 +247,10 @@ def main():
             page.locator("#modeSeg button[data-value='BASIC']").click()
             state["reply"] = SPRINT
             page.click("#forgeBtn")
+            # 1.1: the template still has [brackets], so Forge first shows a note (HLT-04).
+            page.wait_for_timeout(300)
+            if page.locator("#phNote").is_visible():
+                page.click("#phForgeAnyway")
             page.wait_for_selector("text=Apply to prompt", timeout=20000)
             page.wait_for_timeout(5600)
             tab("library")

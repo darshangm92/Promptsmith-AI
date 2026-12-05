@@ -39,6 +39,7 @@
   --muted: #8E8EAB;
   --code-bg: #0D0D18;
   --shadow: 0 8px 24px rgba(0,0,0,.35);
+  --warn-ink: #FBBF24;
 }
 
 :root[data-theme="light"] {
@@ -54,11 +55,18 @@
   --muted: #6E6D8A;
   --code-bg: #F3F2FA;
   --shadow: 0 6px 18px rgba(40,30,90,.08);
+  --warn-ink: #92400E;
 }
 
 * { box-sizing: border-box; }
 
 html, body { margin: 0; padding: 0; }
+/* FRG-01: focus and scrollIntoView never stop under the sticky tabs or the sticky Forge bar.
+   --dock-h and --tabs-h are measured with a ResizeObserver in forge.js. */
+html {
+  scroll-padding-top: calc(var(--tabs-h, 44px) + 8px);
+  scroll-padding-bottom: calc(var(--dock-h, 0px) + 8px);
+}
 
 body {
   min-width: 300px;
@@ -115,6 +123,12 @@ main { flex: 1; }
 .engine-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
 .engine-pill.ready .dot { background: var(--good); box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
 .pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* FRG-03: a model missing from the live list turns the pill amber (dot plus border, not colour alone:
+   the tooltip and accessible name say why). */
+.engine-pill.ready.stale { border-color: rgba(245,158,11,.6); }
+.engine-pill.ready.stale .dot { display: none; }
+.engine-pill .pill-warn { display: none; width: 12px; height: 12px; color: var(--warn); }
+.engine-pill.ready.stale .pill-warn { display: inline-block; }
 
 .icon-btn {
   display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none;
@@ -174,13 +188,32 @@ main { flex: 1; }
 .chip-btn .ico { width: 14px; height: 14px; color: var(--muted); }
 .chip-btn:hover { border-color: var(--violet); }
 
+/* HLT-04: the textarea is transparent; a mirror layer behind it draws the [placeholder] highlights.
+   Both share font, padding, border width and wrapping so the highlights line up with the text. */
+.rough-wrap { position: relative; border-radius: 12px; background: var(--code-bg); }
+.rough, .rough-mirror {
+  padding: 12px; border: 1px solid transparent; border-radius: 12px;
+  font: 12.5px/1.6 var(--mono); letter-spacing: normal; tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+}
 .rough {
+  position: relative; z-index: 1;
   display: block; width: 100%; min-height: 180px; resize: vertical;
-  padding: 12px; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--code-bg); color: var(--ink);
-  font: 12.5px/1.6 var(--mono);
+  border-color: var(--line); background: transparent; color: var(--ink);
 }
 .rough:focus { border-color: var(--violet); box-shadow: var(--focus); outline: none; }
+.rough-mirror {
+  position: absolute; top: 0; left: 0; z-index: 0; height: 100%;
+  overflow: hidden; color: transparent; pointer-events: none; user-select: none;
+}
+.rough-mirror mark {
+  color: transparent; border-radius: 4px;
+  background: rgba(245,158,11,.24); box-shadow: inset 0 -2px 0 rgba(245,158,11,.75);
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 
 /* ---------- inputs ---------- */
 .field { display: flex; flex-direction: column; gap: 5px; }
@@ -294,21 +327,52 @@ details[open] > summary .chev { transform: rotate(180deg); }
 }
 .badge.tone-good { color: var(--good); background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.3); }
 .badge.tone-info { color: var(--info); background: rgba(56,189,248,.12); border-color: rgba(56,189,248,.3); }
-.badge.tone-warn { color: var(--warn); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
+.badge.tone-warn { color: var(--warn-ink); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
 .badge.tone-bad { color: var(--bad); background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.3); }
 .badge-grad { background: var(--grad); color: #fff; border-color: transparent; }
 
+.badge.tone-neutral { color: var(--ink); background: var(--surface-3); border-color: var(--line); }
+.gauge-arc.tone-neutral { stroke: var(--muted); color: rgba(142,142,171,.35); }
+.badges { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; margin-left: auto; }
+.badge-fill { color: var(--warn-ink); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.45); }
+.health-head .icon-btn { margin-left: -4px; }
+.icon-btn.tiny { width: 24px; height: 24px; border-radius: 8px; }
+.icon-btn.tiny .ico { width: 14px; height: 14px; }
+
+/* HLT-03: chips are buttons. Missing or partial ones add a scaffold line when activated. */
+.chips-wrap { position: relative; }
 .signal-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .sig {
-  padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
-  border: 1px dashed var(--line); color: var(--muted); cursor: default;
+  padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1.5;
+  border: 1px dashed var(--muted); background: transparent; color: var(--muted); cursor: pointer;
 }
+.sig:hover { color: var(--ink); border-color: var(--violet); }
 .sig.part { border-style: solid; border-color: var(--magenta); color: var(--ink); }
-.sig.on { background: var(--grad); border: 1px solid transparent; color: #fff; }
+.sig.on { background: var(--grad); border: 1px solid transparent; color: #fff; cursor: default; }
+.chip-tip {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 5; max-width: 100%; margin: 0;
+  padding: 5px 9px; border-radius: 8px; font-size: 11px; line-height: 1.4;
+  background: var(--ink); color: var(--surface); box-shadow: var(--shadow); pointer-events: none;
+}
+.chip-legend { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: 11.5px; }
+.legend-intro { margin: 0 0 8px; color: var(--muted); }
+.legend-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
+.legend-list dt { font-weight: 700; font-family: var(--mono); }
+.legend-list dd { margin: 0; color: var(--muted); }
 
 .tips { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .tips li { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; color: var(--muted); }
+.tips li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tips li .ico { width: 14px; height: 14px; color: var(--warn); margin-top: 2px; }
+.tips li.tip-fill { color: var(--warn-ink); }
+.tip-add { flex: none; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: 11px; font-weight: 600; }
+.tip-add:hover { border-color: var(--violet); }
+
+/* FRG-02: Quick start collapse */
+.quick-head { gap: 6px; flex-wrap: nowrap; }
+#quickStartCard.collapsed #roleSeg, #quickStartCard.collapsed .template-grid { display: none; }
+#quickToggle[aria-expanded="false"] .chev { transform: rotate(0deg); }
+#quickToggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
 /* ---------- templates ---------- */
 .template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; }
@@ -332,6 +396,9 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .banner .ico { margin-top: 1px; }
 .banner > span { flex: 1; min-width: 0; }
 .banner-actions { display: flex; gap: 6px; flex-wrap: wrap; align-self: center; }
+.banner.stack { flex-wrap: wrap; }
+.banner.stack > span { flex-basis: calc(100% - 30px); }
+.banner.stack > .btn { margin-left: 24px; }
 .banner.tone-bad { border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
 .banner.tone-bad .ico { color: var(--bad); }
 .banner.tone-warn { border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
@@ -347,6 +414,26 @@ details[open] > summary .chev { transform: rotate(180deg); }
   background: linear-gradient(to top, var(--bg) 70%, transparent);
   display: flex; flex-direction: column; gap: 8px;
 }
+/* FRG-02: settings summary just above the Forge button */
+.forge-summary {
+  display: flex; justify-content: center; align-items: baseline; gap: 0;
+  margin: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap;
+}
+#forgeSummaryText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.forge-summary > :not(#forgeSummaryText) { flex: none; white-space: pre; }
+.link-btn {
+  padding: 0 2px; border: 0; background: transparent; color: var(--violet); font-weight: 600; font-size: inherit;
+  text-decoration: underline; text-underline-offset: 2px; border-radius: 4px;
+}
+:root[data-theme="dark"] .link-btn { color: #A99BFF; }
+/* HLT-04: unfilled placeholder note above the Forge button */
+.ph-note {
+  display: flex; flex-direction: column; gap: 8px; padding: 9px 11px; border-radius: 12px; font-size: 12px;
+  border: 1px solid rgba(245,158,11,.45); background: color-mix(in srgb, var(--surface) 86%, #F59E0B);
+}
+.ph-note p { margin: 0; color: var(--ink); }
+.ph-note .row { gap: 6px; }
+.forge-dock.forging .forge-summary { display: none; }
 .btn-forge { width: 100%; padding: 12px; font-size: 14px; border-radius: 14px; box-shadow: 0 8px 26px rgba(192,75,242,.40), 0 0 0 1px rgba(255,255,255,.06) inset; }
 .btn-forge .ico { width: 18px; height: 18px; }
 .stepper {
@@ -555,6 +642,7 @@ mark.ph.filled { background: rgba(34,197,94,.16); color: var(--good); outline-co
   .brand-mark { width: 30px; height: 30px; }
   .brand-text h1 { font-size: 14px; }
   .engine-pill { max-width: 92px; padding: 5px 8px; }
+  .pill-provider { display: none; }
   .app-header { padding: 10px 10px 8px; }
   .panel { --pad: 10px; }
   .card { padding: 12px; }

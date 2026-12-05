@@ -129,7 +129,7 @@
       <figure class="shot"><img src="images/16-library.png" alt=""><figcaption>Library: every prompt you forged</figcaption></figure>
     </div>
   </div>
-  <div class="foot"><span>By Darshan G Malleshappa · github.com/darshangm92/Promptsmith-AI</span><span>Version 1.0.0 · December 2026</span></div>
+  <div class="foot"><span>By Darshan G Malleshappa · github.com/darshangm92/Promptsmith-AI</span><span>Version 1.1.0 · December 2026</span></div>
 </section>
 
 <!-- ======================= 1. AT A GLANCE ======================= -->
@@ -217,12 +217,12 @@
       <div>
         <h3>What you see</h3>
         <ol class="callouts">
-          <li><b>Header</b>: the PromptSmith AI mark, the <b>engine pill</b> (green dot with the provider and model when ready, amber "Add Groq key" when not; click it to change the engine) and the sun/moon theme switch.</li>
+          <li><b>Header</b>: the PromptSmith AI mark, the <b>engine pill</b> (green dot with the provider and model when ready, shortened from the middle to fit; amber with a warning sign when your model is no longer on your key; amber "Add Groq key" when not ready; click it to change the engine) and the sun/moon theme switch.</li>
           <li><b>Tabs</b>: Forge, Result, Library, Settings. The active tab is filled with the brand gradient. Arrow keys move between tabs.</li>
-          <li><b>Your rough prompt</b>: type as roughly as you like. <b>From page</b> grabs the selected text or chat box from the current tab, <b>Paste</b> reads the clipboard, <b>Clear</b> empties the box (with Undo). The draft is saved as you type.</li>
-          <li><b>Prompt health</b>: a live 0 to 100 score with CO-STAR chips and the top 3 tips. It runs on your computer, with no API call. See section 5.</li>
+          <li><b>Your rough prompt</b>: type as roughly as you like. <b>From page</b> grabs the selected text or chat box from the current tab, <b>Paste</b> reads the clipboard, <b>Clear</b> empties the box (with Undo). The draft is saved as you type. Text in <code>[brackets]</code> is highlighted in amber, and <kbd>Tab</kbd> jumps to the next one.</li>
+          <li><b>Prompt health</b>: a live 0 to 100 score with CO-STAR chips and the top 3 tips. Click a missing chip, or <b>Add</b> next to a tip, to add a line for it. It runs on your computer, with no API call. See section 5.</li>
           <li><b>Quick start</b>: pick your role, then a template. See section 4.</li>
-          <li><b>Forge prompt</b>: always visible at the bottom. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> does the same.</li>
+          <li><b>Forge prompt</b>: always visible at the bottom, under a one-line summary of the target, mode and type (<b>Change</b> jumps to Forge settings). <kbd>Ctrl</kbd>+<kbd>Enter</kbd> does the same. If brackets are still unfilled, a note offers <b>Fill now</b> or <b>Forge anyway</b>.</li>
         </ol>
         <div class="files">
           <div class="label">Files behind this screen</div>
@@ -234,6 +234,7 @@
             <tr><td>sidepanel/engine.js</td><td>The engine pill and Engine card</td></tr>
             <tr><td>sidepanel/page.js</td><td>From page, Insert in page, Open in</td></tr>
             <tr><td>shared/analyzer.js</td><td>The Prompt health score</td></tr>
+            <tr><td>shared/placeholders.js</td><td>Bracket placeholders</td></tr>
           </table>
         </div>
       </div>
@@ -247,7 +248,7 @@
 <section class="page">
   <div class="body">
     <h2><span class="num">4</span>Quick start templates by role</h2>
-    <p>The Quick start card has a <b>Developer / SDET / Manager</b> switch. Each role has 10 templates built around Agile work. Click one to fill the prompt box: the first <code>[bracket]</code> is selected, so you can type straight over it. The template also sets the right request type, and the target for coding-agent tasks. The panel remembers your role.</p>
+    <p>The Quick start card has a <b>Developer / SDET / Manager</b> switch. Each role has 10 templates built around Agile work. Click one to fill the prompt box: the first <code>[bracket]</code> is selected, so you can type straight over it. The template also sets the right request type, and the target for coding-agent tasks. The panel remembers your role. The arrow hides the card; it also folds away by itself after your fifth forge, and stays open once you open it again.</p>
     <div class="roles">
       <div class="role">
         <figure class="shot"><img src="images/07-quickstart-dev.png" alt=""></figure>
@@ -319,13 +320,14 @@
         <div>
           <h3>Prompt health</h3>
           <p>The ring shows how complete your prompt is. Each chip is one ingredient of a good prompt: <b>Role</b>, the CO-STAR letters (<b>C</b>ontext, <b>O</b>bjective, <b>S</b>tyle, <b>T</b>one, <b>A</b>udience, <b>R</b>esponse format), <b>Rules</b> (constraints) and <b>Ex</b> (examples).</p>
-          <p class="small muted">Filled chip = found · solid outline = partly there · dashed = missing. Hover a chip to see its name.</p>
+          <p class="small muted">Filled chip = found · solid outline = partly there · dashed = missing. Hover or focus a chip to see its name; the (i) button explains them all.</p>
+          <p>Click a missing chip, or <b>Add</b> next to a tip, to add a line such as <code>Tone: [direct / formal / friendly].</code> with the bracket selected, so you type over it. Text in brackets never counts toward the score; an untouched template says <b>Template: fill the brackets</b>.</p>
           <p>You don't need a high score before forging: Lyra fills what you leave out. The Result tab shows the score <b>before and after</b>.</p>
         </div>
         <figure class="shot" style="width:76mm;margin-left:auto;margin-right:auto"><img src="images/11-forging.png" alt=""><figcaption>While forging: the stepper shows Diagnose, Slot, Build and Verify</figcaption></figure>
       </div>
       <div class="stack">
-        <figure class="shot" style="width:56mm;margin-left:auto;margin-right:auto"><img src="images/09-forge-settings.png" alt=""><figcaption>Forge settings</figcaption></figure>
+        <figure class="shot" style="width:50mm;margin-left:auto;margin-right:auto"><img src="images/09-forge-settings.png" alt=""><figcaption>Forge settings</figcaption></figure>
         <div>
           <h3>Forge settings</h3>
           <ul class="dots">
@@ -335,10 +337,10 @@
             <li><b>Extra notes for Lyra</b>: house style, versions, things to avoid.</li>
           </ul>
         </div>
-        <figure class="shot" style="width:46mm;margin-left:auto;margin-right:auto"><img src="images/10-engine.png" alt=""><figcaption>Engine card</figcaption></figure>
+        <figure class="shot" style="width:38mm;margin-left:auto;margin-right:auto"><img src="images/10-engine.png" alt=""><figcaption>Engine card</figcaption></figure>
         <div>
           <h3>Engine</h3>
-          <p>Pick the <b>Provider</b> and <b>Model</b> that run Lyra, with its price per million tokens. ↻ loads the models on your key; <b>Custom model id</b> takes any model. <b>Temperature</b> and <b>Reasoning effort</b> show only where supported.</p>
+          <p>Pick the <b>Provider</b> and <b>Model</b> that run Lyra, with its price per million tokens. ↻ loads the models on your key; <b>Custom model id</b> takes any model. <b>Temperature</b> and <b>Reasoning effort</b> show only where supported. Temperature (default 0.4) sets how varied the wording is: lower is steadier, higher drifts more. If your model is no longer in the live list, the card says so and offers <b>Use &lt;model&gt;</b>; it never switches on its own.</p>
         </div>
       </div>
     </div>

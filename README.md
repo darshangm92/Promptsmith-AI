@@ -104,7 +104,8 @@ Click **Remove** on the PromptSmith AI card in `chrome://extensions`. This delet
 
 - **One box, one button.** Type roughly, press Forge or Ctrl+Enter.
 - **Lyra optimizer.** The optimizer is **Lyra**, which follows the **LYRA v3** method: Diagnose → Slot (CO-STAR) → Build → Verify. Lyra rewrites your prompt and never runs it. The only place a prompt actually runs is the opt-in **Test drive**.
-- **Prompt health.** A live 0 to 100 score with CO-STAR chips and the top 3 tips, before and after every forge. It runs locally, with no API call.
+- **Prompt health.** A live 0 to 100 score with CO-STAR chips and the top 3 tips, before and after every forge. It runs locally, with no API call. Click a missing chip, or **Add** next to a tip, to add a ready-made line such as `Tone: [direct / formal / friendly].` and type over the selected bracket (one Undo puts it back).
+- **Brackets you can see.** Text in `[brackets]` is highlighted in the prompt box and **Tab** jumps to the next one. Bracket text never counts toward the score, an untouched template says "Template: fill the brackets", and Forge warns you (Fill now or Forge anyway) before sending unfilled brackets to Lyra.
 - **30 quick-start templates in three role tabs** for Developers, SDETs and Managers ([see below](#quick-start-templates-by-role)).
 - **Basic, Detail or Auto mode.** In Detail mode Lyra can ask up to 3 questions, with one-click suggestion chips.
 - **Placeholders, not made-up facts.** Unknowns become highlighted `[PLACEHOLDERS]` that you fill in once. Copy, Insert, Open in, Download, Refine and Test drive all use your values.
@@ -114,7 +115,9 @@ Click **Remove** on the PromptSmith AI card in `chrome://extensions`. This delet
 - **Test drive** runs the optimized prompt and your original side by side on your engine.
 - **Library** with search, stars, Undo, and JSON or Markdown export. Starred prompts are never trimmed.
 - **10 providers** with your own keys: Groq (free tier), OpenAI, Anthropic, Google Gemini, DeepSeek, Mistral AI, xAI Grok, OpenRouter, Inception Labs and Ollama running locally.
-- Dark and light themes, keyboard friendly, usable at 320 px wide.
+- **Engine pill that stays honest.** It shows the provider and the model, shortened from the middle to fit. If your model is no longer in the provider's live list, the pill turns amber and the Engine card offers **Use &lt;model&gt;**. It never switches on its own.
+- A one-line summary of target, mode and type sits above the Forge button, with **Change**. Quick start folds away after your fifth forge (open it again any time).
+- Dark and light themes, keyboard friendly, usable at 300 px wide.
 
 ## Quick start templates by role
 
@@ -141,6 +144,7 @@ To change a template or add your own, edit [`shared/templates.js`](shared/templa
 |---|---|
 | Alt+Shift+P | Open PromptSmith AI (change it at `chrome://extensions/shortcuts`) |
 | Ctrl+Enter | Forge the prompt in the box |
+| Tab (in the prompt box) | Select the next `[placeholder]`; with none left, Tab moves on as usual |
 | Right-click › Forge with PromptSmith AI | Load the selection or text box into the Forge tab |
 | Arrow keys | Move between tabs and between options in a segmented control |
 
@@ -179,7 +183,9 @@ Starter models are current as of December 2026. The live list (the refresh butto
 
 - **Load unpacked says "Manifest file is missing".** You picked the outer folder. Select the folder that directly contains `manifest.json`.
 - **"The API key was rejected."** The key is wrong, expired or for another provider. Paste it again in Settings and click Save; the automatic test tells you if it works.
+- **"This model is no longer on your key."** The provider's live list no longer has your model. Click **Use &lt;model&gt;** in the Engine card, or pick another one. A custom model id that isn't listed gets a softer note: it may still work.
 - **"Model not found."** That model isn't available on your key. Click the refresh button in the Engine card and pick one from **All models on your key**, or clear the Custom model id.
+- **Results change a lot between runs, or the format drifts.** Lower **Temperature** in the Engine card. The default is 0.4: lower gives steadier, repeatable prompts, higher gives more varied wording. Models that use Reasoning effort instead (current Claude, OpenAI reasoning models) hide the slider.
 - **"Request timed out."** Reasoning models can be slow. Try a faster model, lower the reasoning effort, or raise the timeout in **Settings › Advanced**.
 - **"Hit its output limit before returning any text."** Raise **Max output tokens** or **Reasoning max tokens** in Settings › Advanced, or lower the reasoning effort.
 - **Ollama 403 or "refused the extension's request".** Set `OLLAMA_ORIGINS=chrome-extension://*`, then quit and restart Ollama.
@@ -214,9 +220,9 @@ The capture script uses sample replies, never a real key, and spends no tokens.
 
 - `manifest.json`: Manifest V3, side panel, module service worker.
 - `background/`: service worker, key storage, model catalog, job runner, the Forge and Test drive jobs, the Lyra prompts (`prompts/lyra.js`) and the LLM adapters (`llm/providers/openai.js`, `anthropic.js`, `gemini.js`, `compat.js`).
-- `shared/`: constants, provider registry, pricing, the Prompt Health analyzer, templates, and JSON parsing and normalizing. Pure modules, shared by the panel, the worker and the tests.
+- `shared/`: constants, provider registry, pricing, the Prompt Health analyzer, the `[bracket]` placeholder parser (`placeholders.js`), templates, and JSON parsing and normalizing. Pure modules, shared by the panel, the worker and the tests.
 - `sidepanel/`: the panel UI in plain HTML, CSS and ES modules.
-- `tests/core.test.mjs`: unit tests.
+- `tests/`: unit tests (`core.test.mjs` for 1.0, `release-a.test.mjs` for the 1.1 Forge tab changes, sample template values in `fixtures/`).
 - `tools/make-icons.mjs`: draws the PNG icons with no dependencies.
 - `tools/guide/`: scripts that capture screenshots and build the User Guide.
 - `docs/`: the User Guide PDF and its source (`docs/guide/`).

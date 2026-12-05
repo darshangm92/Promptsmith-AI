@@ -1,6 +1,8 @@
 // Quick-start templates shown on the Forge tab, grouped by role. Clicking one fills the rough
 // prompt box. Text in [brackets] is meant to be typed over; the first bracket is selected for you.
 
+import { firstBracketRange } from "./placeholders.js";
+
 export const TEMPLATE_ROLES = Object.freeze([
   { id: "dev", label: "Developer", title: "Software Development Engineer: build, debug, review, ship" },
   { id: "sdet", label: "SDET", title: "Software Development Engineer in Test: plan, automate, stabilise" },
@@ -85,10 +87,7 @@ export function templatesFor(role) {
   return TEMPLATES.filter((t) => t.role === id);
 }
 
-/** Start and end of the first [bracket] in a template, so the panel can select it. */
+/** Start and end of the first [placeholder] in a template, so the panel can select it (HLT-01 parsing). */
 export function firstBracket(text) {
-  const start = text.indexOf("[");
-  if (start < 0) return null;
-  const end = text.indexOf("]", start);
-  return end < 0 ? null : { start, end: end + 1 };
+  return firstBracketRange(text);
 }

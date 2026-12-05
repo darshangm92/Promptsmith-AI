@@ -95,8 +95,12 @@
               <button id="clearBtn" class="chip-btn" type="button"><svg class="ico"><use href="#i-x"/></svg><span>Clear</span></button>
             </div>
           </div>
-          <textarea id="rough" class="rough" spellcheck="true" maxlength="20000"
-            placeholder="Describe what you want an AI to do, as roughly as you like. e.g. write playwright tests for our login page"></textarea>
+          <div class="rough-wrap">
+            <div id="roughMirror" class="rough-mirror" aria-hidden="true"></div>
+            <textarea id="rough" class="rough" spellcheck="true" maxlength="20000" aria-describedby="roughHelp"
+              placeholder="Describe what you want an AI to do, as roughly as you like. e.g. write playwright tests for our login page"></textarea>
+          </div>
+          <p id="roughHelp" class="sr-only">Text in square brackets is a placeholder to fill. Press Tab to jump to the next placeholder.</p>
           <div class="card-foot">
             <span id="roughStats">0 words · ~0 tokens</span>
             <span class="kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to forge</span>
@@ -113,23 +117,37 @@
               <div class="gauge-center"><span id="healthScore" class="gauge-score">0</span><span class="gauge-max">/100</span></div>
             </div>
             <div class="health-body">
-              <div class="health-head"><h2 class="card-title">Prompt health</h2><span id="healthLabel" class="badge">Empty</span></div>
-              <div id="healthChips" class="signal-chips" aria-label="CO-STAR signals"></div>
+              <div class="health-head">
+                <h2 class="card-title" id="healthTitle">Prompt health</h2>
+                <button id="legendBtn" class="icon-btn tiny" type="button" aria-expanded="false" aria-controls="chipLegend" aria-label="What the signal chips mean" title="What the signal chips mean"><svg class="ico"><use href="#i-info"/></svg></button>
+                <span class="badges"><span id="healthLabel" class="badge">Empty</span><span id="fillBadge" class="badge badge-fill" hidden></span></span>
+              </div>
+              <div class="chips-wrap">
+                <div id="healthChips" class="signal-chips" role="group" aria-label="CO-STAR signals. Activate a missing one to add a line for it."></div>
+                <p id="chipTip" class="chip-tip" aria-hidden="true" hidden></p>
+              </div>
             </div>
+          </div>
+          <div id="chipLegend" class="chip-legend" hidden>
+            <p class="legend-intro">Each chip is a CO-STAR signal. Filled means found, outlined means partly there, dashed means missing. Click a missing or partial chip to add a line for it, then type over the selected bracket.</p>
+            <dl id="chipLegendList" class="legend-list"></dl>
           </div>
           <ul id="healthTips" class="tips"></ul>
         </div>
 
-        <div class="card">
+        <div class="card" id="quickStartCard">
           <div class="card-head">
             <h2 class="card-title" id="quickStartLabel">Quick start</h2>
-            <div id="roleSeg" class="segmented small" role="radiogroup" aria-labelledby="quickStartLabel"></div>
+            <div class="row quick-head">
+              <div id="roleSeg" class="segmented small" role="radiogroup" aria-labelledby="quickStartLabel"></div>
+              <button id="quickToggle" class="icon-btn tiny" type="button" aria-expanded="true" aria-controls="templateGrid" aria-label="Hide Quick start" title="Hide Quick start"><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+            </div>
           </div>
           <div id="templateGrid" class="template-grid"></div>
         </div>
 
-        <div class="card">
-          <h2 class="card-title">Forge settings</h2>
+        <div class="card" id="forgeSettingsCard">
+          <h2 class="card-title" id="forgeSettingsTitle">Forge settings</h2>
           <div class="field">
             <span class="field-label" id="targetLabel">Target AI</span>
             <div id="targetSeg" class="segmented wrap" role="radiogroup" aria-labelledby="targetLabel"></div>
@@ -167,6 +185,7 @@
                 <button id="refreshModels" class="icon-btn bordered" type="button" title="Load the live model list" aria-label="Load the live model list"><svg class="ico"><use href="#i-refresh"/></svg></button>
               </div>
               <p id="modelInfo" class="hint"></p>
+              <div id="staleNote" class="banner-area" aria-live="polite"></div>
             </div>
             <div class="field">
               <label class="field-label" for="customModel">Custom model id</label>
@@ -189,7 +208,15 @@
 
         <div id="forgeBanner" class="banner-area"></div>
 
-        <div class="forge-dock">
+        <div class="forge-dock" id="forgeDock">
+          <div id="phNote" class="ph-note" role="status" hidden>
+            <p id="phNoteText"></p>
+            <div class="row">
+              <button id="phFillNow" class="btn small" type="button">Fill now</button>
+              <button id="phForgeAnyway" class="btn small btn-ghost" type="button">Forge anyway</button>
+            </div>
+          </div>
+          <p id="forgeSummary" class="forge-summary"><span id="forgeSummaryText"></span><span aria-hidden="true"> · </span><button id="forgeSummaryChange" class="link-btn" type="button" aria-label="Change forge settings">Change</button></p>
           <ol id="stepper" class="stepper" hidden aria-live="polite">
             <li data-step="0"><span class="step-dot"></span>DIAGNOSE</li>
             <li data-step="1"><span class="step-dot"></span>SLOT</li>

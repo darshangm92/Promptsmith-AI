@@ -1,10 +1,11 @@
 // Engine card (provider, model, custom id, temperature, effort) and the header engine pill.
-// Shows or hides temperature and effort per model, and lists starter plus live models.
+// Shows or hides temperature and effort per model, lists starter plus live models, and warns when the
+// selected model is missing from the live list (FRG-03). It never switches the model by itself.
 
 import { MSG, CUSTOM_MODEL_RE } from "../shared/constants.js";
-import { PROVIDERS, PROVIDER_IDS, getProvider, samplingFor } from "../shared/providers.js";
+import { PROVIDERS, PROVIDER_IDS, getProvider, samplingFor, shortLabel, middleTruncate, staleModel, recommendedModel } from "../shared/providers.js";
 import { priceFor, priceLabel } from "../shared/pricing.js";
-import { el, $, clear, on, emit, send, busy, toastError, toast, getSettings, saveSettings, switchTab } from "./ui.js";
+import { el, $, clear, on, emit, send, busy, toastError, toast, getSettings, saveSettings, switchTab, banner, icon } from "./ui.js";
 
 let status = {};
 let catalog = { seed: [], ids: [], pricing: {}, live: false };
@@ -35,6 +36,7 @@ export async function refreshStatus() {
   }
   renderProviders();
   renderPill();
+  renderStale();
   emit("status", status);
   return status;
 }
@@ -43,15 +45,76 @@ export function getStatus() {
   return status;
 }
 
+/** FRG-03: the model check result for the current provider and model, or null. */
+function currentStale() {
+  const s = getSettings();
+  if (catalogFor !== s.provider) return null;
+  const custom = !!String(s.customModel?.[s.provider] || "").trim();
+  return staleModel({ provider: s.provider, model: currentModel(s), custom, live: catalog.live, liveIds: catalog.ids });
+}
+
+/** FRG-03: short provider name and a middle-truncated model id; the full text is in the tooltip and name. */
 function renderPill() {
   const s = getSettings();
   const cfg = getProvider(s.provider);
   const ready = providerReady();
   const pill = $("#enginePill");
+  const stale = ready ? currentStale() : null;
+  const warn = stale && stale.kind !== "custom";
   pill.classList.toggle("ready", ready);
-  $("#enginePillText").textContent = ready ? engineLabel() : `Add ${cfg.label} key`;
-  pill.title = ready ? `Engine: ${engineLabel()}. Click to change.` : `Add your ${cfg.label} API key in Settings`;
+  pill.classList.toggle("stale", !!warn);
+  const text = clear($("#enginePillText"));
+  if (!$(".pill-warn", pill)) pill.insertBefore(icon("alert", "pill-warn"), text); // before measuring
+  if (ready) {
+    const id = currentModel(s);
+    const providerSpan = el("span", { class: "pill-provider", text: `${shortLabel(s.provider)} · ` });
+    const modelSpan = el("span", { text: id });
+    text.append(providerSpan, modelSpan);
+    // Shorten from the middle only as far as the pill's width needs. If the model id would drop under
+    // 12 characters, give it the provider's room instead (the provider stays in the tooltip and name).
+    const fit = (min) => {
+      let max = id.length;
+      while (text.scrollWidth > text.clientWidth && max > min) modelSpan.textContent = middleTruncate(id, --max);
+      return max;
+    };
+    if (fit(12) <= 12 && text.scrollWidth > text.clientWidth) {
+      providerSpan.remove();
+      modelSpan.textContent = id;
+      fit(8);
+    }
+  } else {
+    text.textContent = `Add ${cfg.label} key`;
+  }
+  const full = ready
+    ? `Engine: ${engineLabel()}.${warn ? ` ${stale.message}` : ""} Click to change.`
+    : `Add your ${cfg.label} API key in Settings`;
+  pill.title = full;
+  pill.setAttribute("aria-label", full);
   $("#engineSummary").textContent = engineLabel();
+}
+
+/** FRG-03: the notice in the Engine card, with a one-click "Use <model>" for a recommended model. */
+function renderStale() {
+  const area = clear($("#staleNote"));
+  const stale = providerReady() ? currentStale() : null;
+  if (!stale) return;
+  const s = getSettings();
+  const rec = stale.kind === "custom" ? null : recommendedModel(catalog.seed.length ? catalog.seed : getProvider(s.provider).seed, catalog.ids);
+  const use = rec
+    ? el("button", { class: "btn small", type: "button", onclick: () => adoptModel(rec) }, [el("span", { text: `Use ${rec}` })])
+    : null;
+  const note = banner(stale.message, stale.kind === "custom" ? "info" : "warn", use);
+  note.classList.add("stack");
+  area.append(note);
+}
+
+/** Switch to the recommended model only when the user clicks "Use <model>". */
+async function adoptModel(model) {
+  const s = getSettings();
+  const customModel = { ...(s.customModel || {}) };
+  delete customModel[s.provider];
+  await saveSettings({ model, customModel });
+  toast(`Now using ${model}.`);
 }
 
 function renderProviders() {
@@ -132,6 +195,7 @@ function renderAll() {
   renderCustom();
   renderSampling();
   renderPill();
+  renderStale();
 }
 
 /** Load the model list for the current provider (cached unless refresh). */
@@ -150,6 +214,7 @@ export async function loadModels(refresh = false) {
   renderModels();
   renderSampling();
   renderPill();
+  renderStale();
 }
 
 function saveCustom() {
@@ -171,6 +236,7 @@ function saveCustom() {
 
 export async function initEngine() {
   renderAll();
+  new ResizeObserver(() => renderPill()).observe($(".app-header"));
   await refreshStatus();
   if (!providerReady()) $("#engineCard").open = true;
   loadModels(false);
