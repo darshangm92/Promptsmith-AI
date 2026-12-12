@@ -17,7 +17,7 @@ You bring your own API key. **Groq's free tier is enough to start**, and nothing
   </tr>
 </table>
 
-📘 **New here? Read the illustrated [User Guide (PDF)](docs/PromptSmith-AI-Guide.pdf).** It covers every screen, with screenshots, and shows where the code for each one lives.
+📘 **New here? Read the illustrated [User Guide (PDF)](PromptSmith-AI-Guide.pdf).** It covers every screen, with screenshots, and shows where the code for each one lives.
 
 ---
 
@@ -211,7 +211,7 @@ After changing any file, click reload on the PromptSmith AI card in `chrome://ex
 
 ```bash
 python tools/guide/capture.py     # loads the extension, mocks the API, saves docs/guide/images/*.png
-python tools/guide/build_pdf.py   # renders docs/guide/guide.html to docs/PromptSmith-AI-Guide.pdf
+python tools/guide/build_pdf.py   # renders docs/guide/guide.html to PromptSmith-AI-Guide.pdf
 ```
 
 The capture script uses sample replies, never a real key, and spends no tokens.
@@ -225,7 +225,7 @@ The capture script uses sample replies, never a real key, and spends no tokens.
 - `tests/`: unit tests (`core.test.mjs` for 1.0, `release-a.test.mjs` for the 1.1 Forge tab changes, sample template values in `fixtures/`).
 - `tools/make-icons.mjs`: draws the PNG icons with no dependencies.
 - `tools/guide/`: scripts that capture screenshots and build the User Guide.
-- `docs/`: the User Guide PDF and its source (`docs/guide/`).
+- `PromptSmith-AI-Guide.pdf`: the User Guide. Its source is in `docs/guide/`.
 
 ## Author
 

@@ -5,6 +5,9 @@ docs/release-*-report.md
 docs/release-*/
 PROGRESS.md
 
+# Local agent instructions (not published)
+CLAUDE.md
+
 # Dependencies and package-manager logs
 node_modules/
 npm-debug.log*
