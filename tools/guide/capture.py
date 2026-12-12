@@ -1,4 +1,4 @@
-"""Capture the screenshots used in docs/PromptSmith-AI-Guide.pdf.
+"""Capture the screenshots used in PromptSmith-AI-Guide.pdf.
 
 Loads the unpacked extension in Playwright's Chromium, mocks the Groq API with the sample
 Lyra replies from the build spec (no real key or tokens are used), walks through every

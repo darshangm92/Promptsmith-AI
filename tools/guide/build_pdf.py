@@ -1,4 +1,4 @@
-"""Build docs/PromptSmith-AI-Guide.pdf from docs/guide/guide.html.
+"""Build PromptSmith-AI-Guide.pdf (repo root) from docs/guide/guide.html.
 
 Dev-only. Needs Python 3.10+ and Playwright:  pip install playwright && playwright install chromium
 Run from the repo root:  python tools/guide/build_pdf.py
@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "docs" / "guide" / "guide.html"
-PDF = ROOT / "docs" / "PromptSmith-AI-Guide.pdf"
+PDF = ROOT / "PromptSmith-AI-Guide.pdf"
 PREVIEW = ROOT / "docs" / "guide" / "preview"
 
 
