@@ -1,5 +1,5 @@
-// Forge tab: rough prompt box (with [placeholder] highlights and Tab-to-next-placeholder), live Prompt
-// Health with actionable chips and tips, quick-start templates, forge settings and their summary, the
+// Forge tab: rough prompt box (with [placeholder] highlights and Tab-to-next-placeholder), live
+// drafting hints with actionable chips and tips, quick-start templates, forge settings and their summary, the
 // Forge button and its DIAGNOSE / SLOT / BUILD / VERIFY stepper. Also runs optimize jobs for the Result
 // tab (answers, use defaults, refine) through runForge(). Placeholder parsing lives in shared/placeholders.js.
 
@@ -40,7 +40,7 @@ async function loadDraft() {
   }
 }
 
-/** Replace the box text, optionally selecting a range, and refresh health. */
+/** Replace the box text, optionally selecting a range, and refresh drafting hints. */
 export function setRough(text, { select = null, focus = true } = {}) {
   const box = rough();
   box.value = String(text || "").slice(0, MAX_PROMPT_CHARS);

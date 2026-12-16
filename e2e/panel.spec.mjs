@@ -35,6 +35,9 @@ test("QA-01 HLT-05 template to Forge to Result keeps drafting hints neutral", as
   const template = await rough(page).inputValue();
   await expect(page.getByText("2 to fill", { exact: true })).toBeVisible();
   await expect(panel).not.toContainText("Template: fill the brackets");
+  const chips = await panel.getByRole("group", { name: /CO-STAR signals/ }).boundingBox();
+  const firstTip = await panel.getByRole("listitem").filter({ has: button(page, "Select the first placeholder") }).boundingBox();
+  expect(firstTip.y - chips.y - chips.height).toBeGreaterThanOrEqual(8);
   await fitsPanel(page);
   // A fenced reply exercises the same parser used on imperfect provider output.
   // CHK-01: exercise the full voice block in the rendered Checks card.
