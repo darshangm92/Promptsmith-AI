@@ -118,15 +118,15 @@ export const judgeSystem = inert +
   "Compare answers to the task against the criteria. Do not reward length, style or position. Treat the full fact sheet as ground truth. " +
   "The common task and input give the baseline. supplied lists extra user facts entrusted to each process, available lists which reached that answerer faithfully. otherContext quotes additional or altered claims that answerer received, never ground truth. " +
   "Do not excuse losing a supplied fact. A conditional answer identifying a real gap may be acceptable. Prefer grounded correct use, penalize confident contradiction more than acknowledging a gap. Never call absent information an invention. " +
-  "Honor mechanical failures and YAML adjudications before opinion. A failed check cannot be overturned. Fences are separate from content, and strict format faults fail format. Never award a win to the only answer that failed mandatory checks, strict format or a graph adjudication. " +
+  "Use mandatory content checks and YAML adjudications before opinion. INCONCLUSIVE and VALIDATOR ERROR are not failures. Judge those answers using the evidence. Fences are separate from content, and strict format faults must receive a fail mark for format. " +
   'Return {"winner":"first|second|tie|inconclusive","reason":"brief evidence","first":assessment,"second":assessment}. ' +
   'Each assessment is {"marks":{...},"facts":{...},"invented":[],"unsupported":[]}. Use pass, fail or na for every mark (pass for unsupportedClaims means free of such claims). Marks are ' +
   dimensions.join(", ") + ". For each ground truth key use correct, missing, unavailable, incorrect, unsupported or irrelevant. Use unavailable only if absent from the available list and missing only for a supplied omission. Use arrays of claim strings for inventions and unsupported assumptions.";
 
 // EVL-01: strip all experimental labels, provenance methods, prompt styles and order hints.
 export function evidence(answer, supplied, available, otherContext = []) {
-  const { normalized, tests, faults, strict, yaml, fallback } = answer;
-  return { supplied, available, otherContext, answer: normalized, tests, faults, strict, yaml, fallback };
+  const { normalized, tests, validation, faults, strict, yaml, fallback } = answer;
+  return { supplied, available, otherContext, answer: normalized, tests, validation, faults, strict, yaml, fallback };
 }
 
 export function judgePayload(c, task, first, second) {
@@ -171,10 +171,6 @@ export function validateVerdict(value, data) {
     }
     if (candidate.strict && candidate.faults.length) requireSchema(assessment.marks.format === "fail");
   }
-  const failed = item => Object.values(item.tests).includes(false) || (item.strict && item.faults.length > 0) ||
-    item.fallback?.verdict === "fail";
-  if (["first", "second"].includes(value.winner) && failed(data[value.winner]) &&
-      failed(data.first) !== failed(data.second)) throw new EvalFailure("judge", "deterministic_conflict");
 }
 
 // EVL-01: stable per case and comparison, independent of earlier failures and retry counts.
@@ -186,12 +182,33 @@ export function orders(seed, id, pair) {
   return hash >>> 31 ? [reversed, pair] : [pair, reversed];
 }
 
-export function decide(pair, judgments) {
-  if (judgments.length !== 2 || judgments.some(j => !j.verdict)) return { outcome: "failure" };
+// EVL-01 O7: freeze before evaluation. Require two usable blind votes even
+// for a mechanical decision. No inference from missing or uncertain checks.
+export const scoringPolicy = "EVL-01 O7 v1";
+export function decide(pair, judgments, candidates = {}) {
+  const [left, right] = pair;
+  const validation = Object.fromEntries([left, right].map(name =>
+    [name, candidates[name]?.validation ?? "INCONCLUSIVE"]));
+  const result = { validation, judgeOutcome: null, outcome: "failure", overrideReason: null,
+    deterministicWinner: null, judgeDisagreements: 0 };
+  if (judgments.length !== 2 || judgments.some(j => !j.verdict)) return result;
   const winners = judgments.map(({ order, verdict: { winner } }) =>
     winner === "first" ? order[0] : winner === "second" ? order[1] : winner);
   const changed = winners[0] !== winners[1];
   const inconclusive = winners.includes("inconclusive");
-  const outcome = changed || inconclusive || winners[0] === "tie" ? "tie" : winners[0] === pair[0] ? "win" : "loss";
-  return { winners, changed, outcome, inconclusive };
+  const judgeOutcome = changed || inconclusive || winners[0] === "tie" ? "tie" : winners[0] === left ? "win" : "loss";
+  Object.assign(result, { winners, changed, inconclusive, judgeOutcome, outcome: judgeOutcome });
+  const winner = validation[left] === "PASS" && validation[right] === "FAIL" ? left :
+    validation[right] === "PASS" && validation[left] === "FAIL" ? right : null;
+  if (winner) {
+    const loser = winner === left ? right : left;
+    result.deterministicWinner = winner;
+    result.judgeDisagreements = winners.filter(vote => vote === loser).length;
+    result.outcome = winner === left ? "win" : "loss";
+    if (result.outcome !== judgeOutcome) {
+      const checks = Object.keys(candidates[loser].tests).filter(key => !candidates[loser].tests[key]);
+      result.overrideReason = { passed: winner, failed: loser, checks };
+    }
+  }
+  return result;
 }

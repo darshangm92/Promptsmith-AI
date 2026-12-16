@@ -36,7 +36,7 @@ async function compare(row, c, pair, candidates, client, seed, control = false) 
       break;
     }
   }
-  return { judgments, ...decide(pair, judgments) };
+  return { judgments, ...decide(pair, judgments, candidates) };
 }
 
 async function controls(client, seed) {
@@ -138,7 +138,7 @@ async function runCase(c, row, client, seed, append) {
       }
       const answer = validateAnswer(c, raw, available);
       row.answers[name] = answer;
-      if (answer.yaml?.status === "parser_limitation") {
+      if (answer.yaml?.referTo === "judge") {
         row.stage = "yaml." + name;
         answer.fallback = await ask("yaml", yamlSystem, { task: row.transform.task, input: c.input,
           facts: c.facts, supplied, available, criteria: c.criteria, required: c.checks.yamlNeeds,

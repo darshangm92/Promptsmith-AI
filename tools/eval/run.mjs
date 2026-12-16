@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { SYSTEM_PROMPT } from "../../background/prompts/lyra.js";
 import { configuration, estimate } from "../../shared/eval/cost.js";
 import { summarize } from "../../shared/eval/summary.js";
+import { scoringPolicy } from "../../shared/eval/protocol.js";
 import { createClient, scrub } from "./client.mjs";
 import { mockTransport } from "./mock.mjs";
 import { evaluate } from "./pipeline.mjs";
@@ -87,7 +88,8 @@ function printSummary(summary) {
   for (const [split, cohort] of Object.entries(summary.cohorts)) {
     for (const [pair, r] of Object.entries(cohort.comparisons)) {
       console.log(split, pair, r.covered + "/" + r.total, "W/L/T/F",
-        [r.wins, r.losses, r.ties, r.failures].join("/"), r.conclusion, "excluded", r.excluded.join(",") || "none");
+        [r.wins, r.losses, r.ties, r.failures].join("/"), r.conclusion,
+        "contrary votes", r.judgeDisagreements, "overrides", r.deterministicOverrides, "excluded", r.excluded.join(",") || "none");
     }
   }
   console.log("Reported USD", summary.usage.actualUsd ?? "unavailable", "Held USD", summary.heldUsd.toFixed(6));
@@ -101,7 +103,7 @@ export async function run(args) {
   const cases = JSON.parse(source);
   const credentials = settings.dryRun ? {} : liveKeys();
   const git = args => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const config = { ...settings, runId: randomUUID(), started: new Date().toISOString(), node: process.version,
+  const config = { ...settings, scoringPolicy, runId: randomUUID(), started: new Date().toISOString(), node: process.version,
     data: settings.dryRun ? "MOCK ONLY - no evidence of LYRA quality" : "LIVE",
     commit: git(["rev-parse", "HEAD"]), dirty: !!git(["status", "--porcelain"]),
     casesSha256: digest(source), canonicalCasesSha256: frozen, promptSha256: digest(SYSTEM_PROMPT),

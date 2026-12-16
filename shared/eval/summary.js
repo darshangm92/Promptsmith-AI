@@ -1,6 +1,6 @@
 // EVL-01: every cohort retains its original denominator. Missing judgments
 // are failures. Only consistently decided pairs enter the Wilson interval.
-import { pairs } from "./protocol.js";
+import { pairs, scoringPolicy } from "./protocol.js";
 
 export function wilson(wins, n) {
   if (!n) return null;
@@ -39,10 +39,14 @@ function comparison(rows, pair, attempts) {
   const covered = decided + ties;
   const interval95 = wilson(wins, decided);
   const changed = ids(c => c.changed);
+  const overrides = ids(c => c.overrideReason);
   return {
     total: rows.length, covered, wins, losses, ties, failures: rows.length - covered,
     excluded: ids(c => c.outcome === "failure"), orderChanges: changed,
     orderChangeRate: covered ? changed.length / covered : null,
+    deterministicOverrides: overrides.length, overrideIds: overrides,
+    judgeDisagreements: rows.reduce((n, row) => n + (row.comparisons[pair].judgeDisagreements ?? 0), 0),
+    disagreementIds: ids(c => c.judgeDisagreements),
     inconclusiveVotes: ids(c => c.inconclusive), decided, winShare: decided ? wins / decided : null,
     interval95, conclusion: !interval95 || (interval95[0] <= 0.5 && interval95[1] >= 0.5) ?
       "inconclusive" : interval95[0] > 0.5 ? "ahead" : "behind",
@@ -78,6 +82,7 @@ function diagnostics(results) {
   const heuristicAdditions = [];
   const declaredDefaults = [];
   const deterministicFailures = [];
+  const validatorErrors = [];
   const formatFaults = [];
   const referrals = [];
   const assessmentDisagreements = [];
@@ -95,7 +100,8 @@ function diagnostics(results) {
     for (const [name, answer] of Object.entries(row.answers)) {
       if (answer.failed?.length) deterministicFailures.push({ id, name, checks: answer.failed });
       if (answer.faults?.length) formatFaults.push({ id, name, faults: answer.faults });
-      if (answer.yaml?.status === "parser_limitation") referrals.push({ id, name, decision: answer.fallback ?? null });
+      if (answer.validation === "VALIDATOR ERROR") validatorErrors.push({ id, name });
+      if (answer.yaml?.referTo) referrals.push({ id, name, decision: answer.fallback ?? null });
     }
     for (const pair of pairs) {
       const previous = {};
@@ -117,7 +123,7 @@ function diagnostics(results) {
     }
   }
   return { optimizer, answerVotes, heuristicAdditions, declaredDefaults, deterministicFailures, formatFaults,
-    referrals, assessmentDisagreements };
+    referrals, validatorErrors, assessmentDisagreements };
 }
 
 export function summarize({ controls, stopped, results }, client) {
@@ -129,7 +135,7 @@ export function summarize({ controls, stopped, results }, client) {
     cohorts[split] = cohort(rows, attempts.filter(e => ids.has(e.id)));
   }
   return {
-    primary: "CB", stopped, controls, cohorts,
+    primary: "CB", scoringPolicy, stopped, controls, cohorts,
     failures: results.flatMap(r => r.failures.map(error => ({ id: r.id, ...error }))),
     injection: results.filter(r => r.injection).map(r => ({ id: r.id, ...r.injection, failures: r.failures })),
     diagnostics: diagnostics(results),

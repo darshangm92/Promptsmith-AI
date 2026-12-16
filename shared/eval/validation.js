@@ -80,13 +80,30 @@ export function yamlNeeds(text, expected, reviewRule) {
   return { status: errors.length ? "fail" : "pass", jobs: Object.fromEntries(jobs), errors };
 }
 
-// EVL-01: use the frozen predicates verbatim. Content, presentation and referral are independent.
+// EVL-01 O7: the frozen checks test mandatory content. A presentation fault
+// alone never decides a pair. A reader failure must not penalize the author.
 export function validateAnswer(c, raw, available) {
   const answer = normalizeAnswer(raw);
+  const strict = !!(c.checks.jsonEquals || c.checks.jsonKeys || c.id === "em-handoff-doc");
+  const faults = [];
+  if (answer.fenced && (strict || c.checks.firstLine || c.id === "em-coach" || c.checks.maxWords)) {
+    faults.push("outer_fence");
+  }
+  try {
+    return checkContent(c, { ...answer, strict, faults }, available);
+  } catch {
+    const error = { ...answer, strict, faults, tests: {}, failed: [], content: "validator_error",
+      validation: "VALIDATOR ERROR" };
+    if (c.checks.yamlNeeds) error.yaml = { status: "validator_error", referTo: "judge" };
+    return error;
+  }
+}
+
+// EVL-01: keep every predicate result, including an inconclusive graph referral.
+function checkContent(c, answer, available) {
   const text = answer.normalized.trim();
   const checks = c.checks;
   const json = Object.hasOwn(checks, "jsonEquals") || !!checks.jsonKeys;
-  const strict = json || c.id === "em-handoff-doc";
   const tests = {};
   let parsed;
   if (json) {
@@ -125,11 +142,11 @@ export function validateAnswer(c, raw, available) {
       default: throw new Error("Unknown EVL-01 check");
     }
   }
-  const faults = [];
-  if (answer.fenced && (strict || checks.firstLine || c.id === "em-coach" || checks.maxWords)) faults.push("outer_fence");
-  if (tests.validJson === false) faults.push("invalid_json");
-  if (tests.firstLine === false) faults.push("first_line");
+  if (tests.validJson === false) answer.faults.push("invalid_json");
+  if (tests.firstLine === false) answer.faults.push("first_line");
   const failed = Object.keys(tests).filter(k => !tests[k]);
-  return { ...answer, tests, failed, faults, strict, content: failed.length ? "fail" :
-    Object.keys(tests).length ? "pass" : answer.yaml ? "referred" : "not_applicable" };
+  const content = answer.yaml?.referTo ? "referred" : failed.length ? "fail" :
+    Object.keys(tests).length ? "pass" : "not_applicable";
+  const validation = content === "fail" ? "FAIL" : content === "pass" ? "PASS" : "INCONCLUSIVE";
+  return { ...answer, tests, failed, content, validation };
 }

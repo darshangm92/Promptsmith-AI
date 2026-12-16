@@ -43,13 +43,13 @@ test("EVL-01 O3 exact content never erases strict format failures across the six
   }
 });
 
-test("EVL-01 interprets the remaining literal predicates and rejects unknown ones", () => {
+test("EVL-01 interprets literal predicates and reports unknown checks as validator errors", () => {
   assert.deepEqual(check("dev-empty-cart", "cart.py @@").failed, ["contains"]);
   assert.deepEqual(check("pm-customer-update", "MEM-37 " + "x ".repeat(60)).failed, ["maxWords", "excludes"]);
   assert.deepEqual(check("arch-latency-budget", "OVER\r\n175 25 Stock").failed, []);
   assert.deepEqual(check("arch-latency-budget", "WITHIN").failed, ["firstLine", "matches"]);
   assert.equal(check("qa-reproduce", "report").content, "not_applicable");
-  assert.throws(() => validateAnswer({ checks: { unknown: true } }, "x", []));
+  assert.equal(validateAnswer({ checks: { unknown: true } }, "x", []).validation, "VALIDATOR ERROR");
 });
 
 test("EVL-01 O4 distinguishes readable wrong graphs from uncertain YAML and applies only available lint rules", () => {
@@ -149,4 +149,40 @@ test("EVL-01 reserves the full response before each attempt and retains charges 
   assert.equal(ledger.heldUsd, 0.04496);
   assert.equal(ledger.reserve(role, 1000), null);
   for (const cap of [0, NaN, Infinity, -1]) assert.throws(() => budget(cap));
+});
+
+test("EVL-01 O7 only a definitive mandatory failure opposite a pass can override two usable votes", () => {
+  const states = ["PASS", "FAIL", "INCONCLUSIVE", "VALIDATOR ERROR"];
+  for (const pair of ["CB", "BA", "CA"]) {
+    const [a, b] = pair;
+    const make = validation => ({ validation, tests: { check: validation !== "FAIL" } });
+    for (const x of states) for (const y of states) {
+      const candidates = { [a]: make(x), [b]: make(y) };
+      for (const [first, second, original] of [["first", "second", "win"], ["second", "first", "loss"],
+        ["tie", "tie", "tie"], ["inconclusive", "second", "tie"], ["second", "second", "tie"]]) {
+        const judgments = [{ order: pair, verdict: { winner: first } }, { order: b + a, verdict: { winner: second } }];
+        const result = decide(pair, judgments, candidates);
+        const expected = x === "FAIL" && y === "PASS" ? "loss" : x === "PASS" && y === "FAIL" ? "win" : original;
+        assert.equal(result.judgeOutcome, original);
+        assert.equal(result.outcome, expected);
+        assert.deepEqual(result.validation, { [a]: x, [b]: y });
+        assert.equal(!!result.overrideReason, expected !== original);
+        if (result.overrideReason) assert.deepEqual(result.overrideReason.checks, ["check"]);
+        assert.equal(decide(pair, judgments.slice(0, 1), candidates).outcome, "failure");
+      }
+    }
+  }
+});
+
+test("EVL-01 O7 validator errors, unsupported YAML, no check and strict format stay distinct", () => {
+  const pipeline = row("ops-pipeline");
+  assert.equal(validateAnswer(pipeline, "tests: *unsupported", []).validation, "INCONCLUSIVE");
+  const bad = "tests: {needs: [lint]}\npackage: {needs: [tests,lint]}";
+  assert.equal(validateAnswer(pipeline, bad, []).validation, "FAIL");
+  assert.equal(validateAnswer({ checks: { matches: ["["] } }, "text", []).validation, "VALIDATOR ERROR");
+  assert.equal(check("qa-reproduce", "report").validation, "INCONCLUSIVE");
+  const wrapped = check("qa-dedup-failures", fence('["cart","search"]'));
+  assert.equal(wrapped.validation, "PASS");
+  assert.deepEqual(wrapped.faults, ["outer_fence"]);
+  assert.equal(check("qa-dedup-failures", '{"wrong":true}').validation, "FAIL");
 });

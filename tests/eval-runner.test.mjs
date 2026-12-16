@@ -260,7 +260,7 @@ test("EVL-01 no hidden fallback after rejected parameter, corrupted envelope, mo
   }
 });
 
-test("EVL-01 strict verdict schema rejects unsupported scores, false unavailability and mechanical overrides", () => {
+test("EVL-01 O7 validates the strict verdict schema separately from mandatory content disagreements", () => {
   const candidate = { supplied: [{ key: "project" }], available: [{ key: "project" }], tests: {}, faults: [] };
   const data = { first: candidate, second: candidate, facts: candidate.supplied };
   const assessment = { facts: { project: "correct" }, marks: Object.fromEntries(dimensions.map(k => [k, "pass"])),
@@ -271,7 +271,12 @@ test("EVL-01 strict verdict schema rejects unsupported scores, false unavailabil
     assert.throws(() => validateVerdict({ ...vote, first: { ...assessment, ...patch } }, data));
   }
   data.first = { ...candidate, tests: { jsonEquals: false } };
-  assert.throws(() => validateVerdict(vote, data), /deterministic_conflict/);
+  assert.doesNotThrow(() => validateVerdict(vote, data));
+  data.first = { ...candidate, strict: true, faults: ["outer_fence"] };
+  assert.throws(() => validateVerdict(vote, data), /schema_validation/);
+  assert.doesNotThrow(() => validateVerdict({ ...vote, first: {
+    ...assessment, marks: { ...assessment.marks, format: "fail" },
+  } }, data));
 });
 
 test("EVL-01 archives are exclusive and even failed attempts keep credentials and headers out of every file", async () => {
@@ -502,5 +507,55 @@ test("EVL-01 stubbed transport checks provider credentials, retry delay, and arc
     assert.doesNotMatch(readFileSync(join(dir, "test", "sample.json"), "utf8"), /example123|getCookie|synthetic-/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("EVL-01 O7 saves losing judge verdicts and failed checks, counts contrary orders and overrides per pair", async () => {
+  for (const loser of ["A", "B", "C"]) {
+    const run = await simulate({ rows: oneCase, change(ctx, original) {
+      if (ctx.job === "answer" && ctx.label === loser) return editReply(ctx, original, () => "no patch");
+      if (ctx.job !== "judge" || !ctx.label.includes(loser)) return;
+      return editReply(ctx, original, text => JSON.stringify({ ...JSON.parse(text),
+        winner: ctx.label[0] === loser ? "first" : "second" }));
+    } });
+    const [row] = run.results;
+    assert.equal(run.summary.usage.retries, 0);
+    assert.equal(run.summary.byJob.judge.calls, 6);
+    assert.deepEqual(row.failures, []);
+    for (const [pair, result] of Object.entries(row.comparisons)) {
+      const stats = run.summary.cohorts.all.comparisons[pair];
+      if (!pair.includes(loser)) {
+        assert.equal(stats.deterministicOverrides, 0);
+        continue;
+      }
+      assert.deepEqual(result.winners, [loser, loser]);
+      assert.equal(result.judgeOutcome, pair[0] === loser ? "win" : "loss");
+      assert.equal(result.outcome, pair[0] === loser ? "loss" : "win");
+      assert.equal(result.overrideReason.failed, loser);
+      assert.deepEqual(result.overrideReason.checks, ["contains"]);
+      assert.equal(stats.judgeDisagreements, 2);
+      assert.equal(stats.deterministicOverrides, 1);
+      assert.deepEqual(stats.overrideIds, [row.id]);
+    }
+  }
+});
+
+test("EVL-01 O4 O7 preserves fallback decisions, validator errors and both failures without an automatic loss", async () => {
+  const pipeline = cases.find(c => c.id === "ops-pipeline");
+  const broken = { ...cases[0], checks: { matches: ["["] } };
+  const run = await simulate({ rows: [pipeline, broken, cases[1]], change(ctx, original) {
+    if (ctx.job === "answer" && ctx.id === cases[1].id) return editReply(ctx, original, () => "no evidence");
+    if (ctx.job === "yaml") return editReply(ctx, original, () => '{"verdict":"fail","reason":"missing edge"}');
+    if (ctx.job === "judge") return editReply(ctx, original, text => JSON.stringify({ ...JSON.parse(text), winner: "tie" }));
+  } });
+  assert.deepEqual(run.summary.failures, []);
+  assert.equal(run.summary.diagnostics.validatorErrors.length, 3);
+  assert.equal(run.results[0].answers.C.fallback.verdict, "fail");
+  assert.equal(run.results[0].answers.C.validation, "INCONCLUSIVE");
+  assert.equal(run.results[2].answers.B.validation, "FAIL");
+  assert.equal(run.results[2].answers.C.validation, "FAIL");
+  for (const row of run.results) for (const pair of Object.values(row.comparisons)) {
+    assert.equal(pair.outcome, "tie");
+    assert.equal(pair.overrideReason, null);
   }
 });
