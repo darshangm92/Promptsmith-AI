@@ -109,6 +109,110 @@ test("CHK-01 the production LYRA voice block and adapted style examples are inst
   assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(), ["Blue Oak", "Friday", "Red Pine"]);
 });
 
+const paraphrasedVoice = [
+  '- Never write "As an AI" or "I hope this helps".',
+  '- Do not use "Moreover", "Furthermore" or "In conclusion".',
+  '- Avoid "delve", "leverage", "robust" and "seamless".',
+].join("\n");
+
+test("CHK-01 paraphrased LYRA voice instructions work as a block or as abbreviated rules", () => {
+  const rough = "Write an email to my client saying the report is late";
+  for (const rule of [paraphrasedVoice, ...paraphrasedVoice.split("\n"),
+    'Do not begin with "I hope this email finds you well".', 'Avoid words like "unlock".']) {
+    assert.deepEqual(checkPrompt(entry(rough, `Tell my client the report is late.\n${rule}`)).findings, [], rule);
+  }
+});
+
+test("CHK-01 ordinary rewordings of voice instructions recognize new wording and list punctuation", () => {
+  for (const rule of [
+    "Don't open the email with ‘I trust you are well’ or close with ‘Hope that helps’.",
+    "Never say “As a language model” or “Happy to help”.",
+    "Avoid using ‘delve’, ‘amplify’, or ‘elevate’.",
+    "Avoid opening with ‘Good morning’ or ending with ‘Happy to help’.",
+    'Avoid "amplify" and "elevate" in your reply.',
+    'Do not use "Moreover" or "Furthermore" in the email.',
+    'Skip stock phrases such as "At the end of the day" and "To sum up".',
+    'Leave out buzzwords like "synergy" and "streamline".',
+    'Do not start with "As an AI..." or finish with "I hope this helps".',
+  ]) assert.deepEqual(checkPrompt(entry("Write the update.", rule)).findings, [], rule);
+});
+
+test("CHK-01 the production voice block leaves nearby technical constraints and unsupported facts selectable", () => {
+  const voice = LYRA_V3.match(/Voice and authenticity rules:[\s\S]*?(?=Scale this block:)/)[0];
+  const rough = 'Only change code under src/billing. Use Node 18 and pay.spec.ts. Address it to "Blue Oak".';
+  const e = entry(rough, `${voice}\n${rough}`);
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt = voice + 'Avoid filler phrases like "delve" and address it to "Red Pine" by Friday. ' +
+    'Do not use "Redis" or "trace.log". Use Node 20 and set a 2-second limit.';
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.filter((f) => f.kind === "added").map((f) => f.text).sort(),
+    ["2", "Friday", "Node 20", "Red Pine", "Redis", "trace.log"]);
+  assert.deepEqual(findings.filter((f) => f.kind === "dropped").map((f) => f.text).sort(),
+    ["Blue Oak", "Node 18", "pay.spec.ts", "src/billing"]);
+  for (const f of findings) {
+    const text = f.kind === "added" ? filledPrompt(e) : rough;
+    assert.equal(text.slice(f.start, f.start + f.text.length), f.text);
+    assert.ok(!f.declared);
+  }
+});
+
+test("CHK-01 a voice instruction stops at a new action and does not exempt names, facts or code", () => {
+  const e = entry("Write a report.", [
+    paraphrasedVoice,
+    'Avoid contacting "Red Pine". Address it to "Blue Oak".',
+    'Avoid words like "unlock" and confirm "The contract was signed".',
+    'Never use "Acme Corp" or "Phase 2". Do not use "private" as the bucket name.',
+    'Avoid `unsafe`. Never use "saveDraft" or "order_id".',
+    'Set the command to "delve". Require manager approval. Use Redis.',
+  ].join("\n"));
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text).sort(), [
+    "Red Pine", "Blue Oak", "The contract was signed", "Acme Corp", "Phase 2", "private", "unsafe",
+    "saveDraft", "order_id", "delve", "manager approval", "Redis",
+  ].sort());
+  assert.ok(findings.every((f) => f.kind === "added" && !f.declared));
+  assert.equal(findings.find((f) => f.text === "delve").start, filledPrompt(e).lastIndexOf("delve"));
+});
+
+test("CHK-01 user-supplied wording requirements and technical exclusions still warn when lost", () => {
+  const rough = 'Never write "pending". Avoid "production" as the namespace. Do not use "Node 18".';
+  assert.deepEqual(checkPrompt(entry(rough, rough)).findings, []);
+  const { findings } = checkPrompt(entry(rough, paraphrasedVoice));
+  assert.deepEqual(findings.map((f) => f.text).sort(), ["Node 18", "pending", "production"]);
+  assert.ok(findings.every((f) => f.kind === "dropped" && f.source === "original"));
+});
+
+test("CHK-01 quoted configuration values, dates and time limits survive negative instructions", () => {
+  const e = entry("Draft instructions.", [
+    'Avoid "unsafe" mode. Do not use "root" for the account.',
+    'Never write "deployment succeeded" to trace.log.',
+    'Avoid "tomorrow" or "two days". Avoid "Red Pine".',
+    'Avoid words like "unlock" and use "Acme" as the vendor.',
+  ].join("\n"));
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(),
+    ["unsafe", "root", "deployment succeeded", "trace.log", "tomorrow", "two days", "Red Pine", "Acme"].sort());
+});
+
+test("CHK-01 a quoted command and a voice example cannot supply each other", () => {
+  const task = 'Set the command to "unlock".';
+  const voice = 'Avoid words like "unlock".';
+  assert.deepEqual(checkPrompt(entry(task, voice)).findings.map((f) => [f.kind, f.text]), [["dropped", "unlock"]]);
+  assert.deepEqual(checkPrompt(entry(voice, task)).findings.map((f) => [f.kind, f.text]),
+    [["added", "unlock"], ["dropped", "unlock"]]);
+  assert.deepEqual(checkPrompt(entry(task, voice + " " + task)).findings, []);
+});
+
+test("CHK-01 voice examples cannot turn nearby technologies or assertions into examples", () => {
+  const e = entry("Draft a deployment note.", [
+    'Avoid phrases such as "unlock" and deploy on Redis.',
+    'Omit filler words, e.g., "robust", then deploy to GitHub.',
+    'Never write "As an AI" or "The report was approved".',
+    'Do not use "prod".',
+  ].join("\n"));
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(),
+    ["GitHub", "Redis", "The report was approved", "prod"]);
+});
+
 test("CHK-01 XML structure and numbered Markdown headings leave real values selectable", () => {
   const e = entry("Review my code", [
     "<output_format><reviewSteps>", "## 1. Context", "**2. Task**", "Step 3: Review",

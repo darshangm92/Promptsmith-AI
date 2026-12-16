@@ -88,11 +88,39 @@ function looksLikePath(value, before) {
     /\b(?:files?|folders?|directories|directory|code|tests?|changes?|deploy|copy|move|save|put|write|install|build)\b[^.;!?\n]*$/i.test(before);
 }
 
-// CHK-01: look for a list of examples of wording. Do not ignore whole voice
-// sections, or treat every quoted name following "avoid" as an example.
-function wordingExample(before) {
-  const lead = before.replace(QUOTED_RE, "").trimEnd();
-  return /\b(?:meta-commentary|transitions?|buzzwords?|filler|clichés?|phrases?|expressions?)\b[^.;!?\n)]{0,100}$/i.test(lead);
+const WORDING_NOUN = /\b(?:meta-commentary(?: about the writing process)?|transitions?|buzzwords?(?: clusters?)?|filler|clich[ée]s?|phrases?|expressions?|words?|openers?|closings?)$/i;
+const WRITING_POSITION = /\b(?:begin(?:ning)?|(?:start|open|end|finish)(?:ing)?|clos(?:e|ing)|sign(?:ing)? off)(?: (?:the|your) \w+)? with$/i;
+
+// CHK-01: only the quoted object of a wording rule is an example. Keep
+// technical literals, quantities and names even when they occur in a list.
+function wordingExample(value, before, after) {
+  if (before.endsWith("`") || /[\d_]/.test(value) || /\p{Lu}/u.test(value.slice(1).replace(/\bAI\b/g, ""))) return false;
+  if (value.match(DEADLINE_RE) || value.match(COUNT_RE) || value.match(APPROVAL_RE)) return false;
+  if (/^(?:the|our|this|we)\b.*\b(?:is|are|was|were|has|have|will)\b/i.test(value)) return false;
+
+  // Remove earlier examples and list separators, leaving any intervening
+  // action (e.g. "and address it to") in place. The cue must be adjacent.
+  const prefix = before.slice(0, -1);
+  const lead = prefix.replace(QUOTED_RE, "").trimEnd()
+    .replace(/[, \t]*(?:\b(?:and|or))?$/i, "").replace(/[ \t:(]+$/, "");
+  const cue = lead.replace(/,?[ \t]+(?:like|such as|including|for example|e\.g\.)$/i, "");
+  if (WORDING_NOUN.test(cue)) {
+    return cue !== lead || /\b(?:avoid|no|never|omit|skip|filler|formulaic|buzzword|do not|don['’]t)\b[^.;!?\n]*$/i.test(cue);
+  }
+
+  const negative = /\b(?:never|do not|don['’]t|avoid)\b[^.;!?\n]*$/i.test(lead);
+  if (negative && WRITING_POSITION.test(lead)) return true;
+  if (!/\b(?:(?:never|do not|don['’]t) (?:write|say|use|include)|avoid(?: using| writing| saying)?|omit|skip)$/i.test(lead)) return false;
+  // A quoted modifier or argument ("unsafe" mode, "root" for the account)
+  // is still part of the task. Accept a list separator or a clause boundary.
+  if (/^["'”’] in (?:the |your )?(?:email|reply|response|text|writing)\b/i.test(after)) return true;
+  if (/^["'”’][ \t]+(?!and\b|or\b|but\b)\w/i.test(after)) return false;
+  if (/^(?:moreover|furthermore|however|therefore|additionally)$/i.test(value)) return true;
+  if (/^\p{Lu}\p{Ll}+$/u.test(value)) return false;
+  // "Do not use" alone is ambiguous. Look for a speech verb, a phrase,
+  // a list of words, or an explicit voice label before treating it as style.
+  return value.includes(" ") || /\b(?:write|say|writing|saying)$|\b(?:voice|style|tone):/i.test(lead) ||
+    /["'”’][, \t]*(?:and |or )?$/i.test(prefix) || /^["'”’][, \t]*(?:and |or )?["'“‘]/i.test(after);
 }
 
 // CHK-01: distinguish examples and generic terminology from stack choices.
@@ -100,8 +128,11 @@ function incidentalTechnology(value, before, after) {
   const required = /\b(?:use|using|require[sd]?|implement|enable|set up|configure|enforce|via|with|through|written in)\s+(?:a\s+)?$/i.test(before) ||
     /^\s+(?:is\s+)?(?:required|mandatory|must)\b/i.test(after);
   if (required) return false;
-  return /(?:\be\.g\.|\bfor example|\bsuch as)[^.;!?\n]{0,100}$/i.test(before) ||
-    /^(?:ci\/cd|devops|go)$/i.test(value) || (value.toLowerCase() === "react" && /^\s+to\b/i.test(after));
+  const example = /(?:\be\.g\.|\bfor example|\bsuch as)[^.;!?\n]{0,100}$/i.exec(before);
+  // "Avoid phrases such as ... and deploy on Redis" gives examples of
+  // language only. The deployment technology still needs user evidence.
+  if (example && !WORDING_NOUN.test(before.slice(0, example.index).replace(/[, \t]+$/, ""))) return true;
+  return /^(?:ci\/cd|devops|go)$/i.test(value) || (value.toLowerCase() === "react" && /^\s+to\b/i.test(after));
 }
 
 // CHK-01: case-fold product names only, preserving identifier and path case.
@@ -122,6 +153,7 @@ function amount(value, after) {
 /** CHK-01: index whole facts before their parts, retaining the first displayed position. */
 function indexFacts(text) {
   const facts = new Map();
+  const examples = [];
   const slashTerms = new Set();
   const versionNumbers = new Set();
   const products = new Set();
@@ -147,8 +179,15 @@ function indexFacts(text) {
         }
       }
       if (re === IDENTIFIER_RE && /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(value) && after.startsWith(".")) continue;
-      if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value) || wordingExample(before.slice(0, -1)))) continue;
+      if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value))) continue;
       let key = value;
+      // Keep a user's wording requirement checkable. A voice example cannot
+      // supply a task fact or hide a later use of the same text as a name.
+      const wording = quoted && wordingExample(value, before, after);
+      if (wording) {
+        key = "wording:" + value;
+        examples.push({ start, end });
+      }
       const version = re === VERSION_RE ? match[2] : null;
       if (version) {
         key = product(match[1]) + " " + version;
@@ -178,13 +217,15 @@ function indexFacts(text) {
       // CHK-01: allow a lowercase spelling of a product like GraphQL, never
       // a case change to a function call, camelCase identifier, file or path.
       const productName = re === IDENTIFIER_RE && /^[A-Z][a-z]+[A-Z][a-zA-Z]*$/.test(value) && !after.startsWith("(");
-      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, runtime, numberOnly, tech: re === TECH_RE, productName });
+      if (!facts.has(key)) facts.set(key, {
+        text: value, start, quoted, wording, version, runtime, numberOnly, tech: re === TECH_RE, productName,
+      });
       spans.push({ start, end });
     }
     if (spans.length) remaining = mask(remaining, spans);
   }
   const lowercaseWords = new Set(remaining.match(/(?<![\w/])[a-z]+(?![\w/])/g));
-  return { facts, plain, slashTerms, products, lowercaseWords, versionNumbers, numberOnly };
+  return { facts, plain: mask(plain, examples), slashTerms, products, lowercaseWords, versionNumbers, numberOnly };
 }
 
 // A name may gain or lose quotation marks in a faithful rewrite.
@@ -196,7 +237,7 @@ function contains(index, key, fact, namedRuntime = false) {
   // Do not equate two different named runtimes just because both use 18.
   if (fact.version && namedRuntime && index.numberOnly === fact.version) return true;
   if (fact.numberOnly && index.versionNumbers.has(key)) return true;
-  if (!fact.quoted) return false;
+  if (!fact.quoted || fact.wording) return false;
   let at = index.plain.indexOf(fact.text);
   while (at !== -1) {
     if (!/\w/.test(index.plain[at - 1] || "") && !/\w/.test(index.plain[at + fact.text.length] || "")) return true;
@@ -271,6 +312,7 @@ export function checkPrompt(entry, history = []) {
   if (complete) {
     const defaults = indexFacts((entry.result?.assumptions || []).join("\n"));
     for (const [key, fact] of result.facts) {
+      if (fact.wording) continue;
       const namedRuntime = fact.version && indexed.some((s) => s.facts.has(fact.runtime));
       if (!indexed.some((s) => contains(s, key, fact, namedRuntime))) {
         findings.push({ kind: "added", text: fact.text, start: fact.start, declared: contains(defaults, key, fact) });
