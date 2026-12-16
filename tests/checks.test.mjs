@@ -53,6 +53,25 @@ test("CHK-01 mixed-case placeholders, repeated blanks, filled values and style",
   assert.equal(checkPrompt(entry("", "Think step by step.")).findings[0].kind, "style");
 });
 
+test("CHK-01 a version filled separately survives the next refinement without false warnings", () => {
+  const parent = entry("Use Node [VERSION].", "Use Node [VERSION].");
+  parent.filled = { "[VERSION]": "18" };
+  assert.deepEqual(checkPrompt(parent).findings, []);
+  const child = entry(parent.input.roughPrompt, "Use Node.js version 18.");
+  child.pass = "refine";
+  child.checkContext = refinementContext(parent);
+  assert.deepEqual(checkPrompt(child).findings, []);
+  assert.deepEqual(checkPrompt(entry("18 retries", "Use Node 18")).findings.map((f) => f.text), ["Node 18", "18"]);
+  assert.deepEqual(checkPrompt(entry("Use Node 18", "Use Java 18")).findings.map((f) => f.text), ["Java 18", "Node 18"]);
+});
+
+test("CHK-01 local paths and compact units can be reformatted without changing the facts", () => {
+  const e = entry("Check ./src/pay.ts in 500ms.", "In 500 ms, check src/pay.ts.");
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt = "In 550 ms, check src/pay.ts.";
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text), ["550 ms", "500ms"]);
+});
+
 test("CHK-01 dropped facts retain their source, excluding the model's question", () => {
   const e = entry("Fix pay.ts", "Fix the flow.", {
     extra: "Check /charges", answers: [{ question: "Why 27?", answer: "Use 30" }], refinement: "Also see getPlan()",

@@ -37,19 +37,23 @@ function mask(text, spans) {
 // Avoid treating ordinary prose, apostrophes and Markdown punctuation as names.
 const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 const PATH_RE = /(?<![\w/<])(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|[\w.-]+[\\/])[\w.@/-][\w.@/\\-]*/g;
-const VERSION_RE = /\b(?:Node(?:\.js)?|Python|Java|React|TypeScript|PostgreSQL|Go|Ruby|Chrome|Playwright|Kubernetes)\s+v?\d+(?:\.\d+)*\b/gi;
+const VERSION_RE = /\b(Node(?:\.js)?|Python|Java|React|TypeScript|PostgreSQL|Go|Ruby|Chrome|Playwright|Kubernetes)[ \t]+(?:version[ \t]+)?v?(\d+(?:\.\d+)*)\b/gi;
 const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
-const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:%|ms\b|s\b|[KMG]i?B\b|\b)/gi;
+const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|[KMG]i?B\b)|\b)/gi;
 const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,100})'(?!\w)|‘([^’\n]{1,100})’|`([^`\n]{1,100})`/g;
 
-function keyFor(text) {
-  return text.replace(/^v(?=\d)/i, "").replace(/(?<=\d),(?=\d)/g, "")
-    .replace(/^node\.js /i, "Node ").replace(/ v(?=\d)/i, " ");
+function keyFor(text, re, match) {
+  if (re === VERSION_RE) return match[1].toLowerCase().replace(/^node\.js$/, "node") + " " + match[2];
+  if (re === NUMBER_RE) return text.replace(/^v/i, "").replace(/[, \t]/g, "");
+  if (re === PATH_RE) return text.replace(/^\.\//, "");
+  return text;
 }
 
 /** CHK-01: index facts once per source. Keep the first position of a repeated fact. */
 function indexFacts(text) {
   const facts = new Map();
+  const versionNumbers = new Set();
+  const numberOnly = /^v?(\d+(?:\.\d+)*)$/i.exec(text.trim())?.[1];
   const plain = text.replace(/^[ \t]*(?:\d+[.)]|\(\d+\))(?=\s)/gm, (s) => " ".repeat(s.length));
   let remaining = plain;
   for (const re of [URL_RE, PATH_RE, VERSION_RE, IDENTIFIER_RE, QUOTED_RE, NUMBER_RE]) {
@@ -60,18 +64,24 @@ function indexFacts(text) {
       if (!value || (quoted && !/^[\p{L}\w .-]+$/u.test(value))) continue;
       const start = match.index + match[0].indexOf(value);
       if (quoted && (plain.slice(start, start + value.length) !== value || !/\p{L}/u.test(value))) continue;
-      const key = keyFor(value);
-      if (!facts.has(key)) facts.set(key, { text: value, start, quoted });
+      const key = keyFor(value, re, match);
+      const version = re === VERSION_RE ? match[2] : null;
+      if (version) versionNumbers.add(version);
+      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, numberOnly });
       spans.push({ start, end: start + value.length });
     }
     if (spans.length) remaining = mask(remaining, spans);
   }
-  return { facts, plain };
+  return { facts, plain, versionNumbers, numberOnly };
 }
 
 // A name may gain or lose quotation marks in a faithful rewrite.
 function contains(index, key, fact) {
   if (index.facts.has(key)) return true;
+  // A version may be supplied separately, e.g. "18" in a fill or an answer.
+  // Do not equate two different named runtimes just because both use 18.
+  if (fact.version && index.numberOnly === fact.version) return true;
+  if (fact.numberOnly && index.versionNumbers.has(key)) return true;
   if (!fact.quoted) return false;
   let at = index.plain.indexOf(fact.text);
   while (at !== -1) {
