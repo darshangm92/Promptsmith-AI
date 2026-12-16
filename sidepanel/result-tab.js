@@ -434,6 +434,7 @@ function whatChangedCard() {
   ]);
 }
 
+// CHK-01: keep the source of each slot readable without relying on its colour.
 function slotsCard() {
   const slots = entry.result.slots;
   if (!slots?.length) return null;
@@ -442,8 +443,8 @@ function slotsCard() {
   return collapsible("CO-STAR slots", summary, getSettings().showDetails, [
     el("div", { class: "legend" }, [el("span", { class: "l-filled", text: "From your input" }), el("span", { class: "l-defaulted", text: "Smart default" }), el("span", { class: "l-placeholder", text: "Placeholder" })]),
     el("div", { class: "slot-grid" }, slots.map((s) => el("div", { class: `slot ${s.status}`, title: s.status }, [
-      el("div", { class: "slot-name", text: s.slot }),
-      el("div", { class: "slot-value", text: s.value || s.status }),
+      el("div", { class: "slot-name" }, [s.slot, el("small", { text: s.status })]),
+      el("div", { class: "slot-value", text: s.value }),
     ]))),
   ]);
 }
