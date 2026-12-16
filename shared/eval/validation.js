@@ -1,0 +1,135 @@
+// EVL-01: deterministic checks on answer text. Never execute the answer or its patterns.
+
+// O3: remove one enclosing Markdown block, never a prefix, adjacent blocks or an inner fence.
+export function normalizeAnswer(raw) {
+  const lines = raw.replace(/\r\n?/g, "\n").trim().split("\n");
+  const open = /^(`{3,}|~{3,})(.*)$/.exec(lines[0]);
+  if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+    const close = new RegExp("^ {0,3}" + open[1][0] + "{" + open[1].length + ",}[ \\t]*$");
+    const end = lines.findIndex((line, index) => index > 0 && close.test(line));
+    if (end > 0 && end === lines.length - 1) {
+      return { raw, normalized: lines.slice(1, end).join("\n"), fenced: true };
+    }
+  }
+  return { raw, normalized: lines.join("\n"), fenced: false };
+}
+
+function equal(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b, k) && equal(a[k], b[k]));
+}
+
+// EVL-01 O4: intentionally small YAML subset. An uncertain reading has no deterministic verdict.
+// Read a single jobs mapping or replacement fragment. Never try to execute or apply a diff.
+function readJobs(text) {
+  const lines = text.split("\n").filter(line => line.trim() && !/^\s*#/.test(line))
+    .map(line => line.replace(/\s+#.*$/, "").trimEnd());
+  if (!lines.length || lines.some(line => line.includes("\t"))) return null;
+  const indent = line => line.length - line.trimStart().length;
+  const root = lines[0].trim() === "jobs:" ? indent(lines.shift()) : -1;
+  if (!lines.length || indent(lines[0]) <= root) return null;
+  const level = indent(lines[0]);
+  const jobs = new Map();
+  while (lines.length) {
+    const line = lines.shift();
+    const job = /^(lint|compile|tests|package):(?: +\{ *needs: +(\[[^\]]*\]) *\})?$/.exec(line.trim());
+    if (!job || indent(line) !== level || jobs.has(job[1])) return null;
+    let list = job[2];
+    if (!list) {
+      const field = lines.shift();
+      if (!field || indent(field) <= level) return null;
+      const needs = /^needs:(?: +(\[[^\]]*\]))?$/.exec(field.trim());
+      if (!needs) return null;
+      list = needs[1];
+      if (!list) {
+        const deps = [];
+        const column = lines.length && indent(lines[0]);
+        if (column < indent(field)) return null;
+        while (lines.length && indent(lines[0]) === column && /^- +\w+$/.test(lines[0].trim())) {
+          deps.push(lines.shift().trim().slice(1).trim());
+        }
+        if (!deps.length) return null;
+        list = "[" + deps.join(",") + "]";
+      }
+    }
+    const items = list.slice(1, -1).trim();
+    const deps = items ? items.split(",").map(s => s.trim()) : [];
+    if (deps.some(d => !/^(lint|compile|tests|package)$/.test(d))) return null;
+    jobs.set(job[1], deps);
+  }
+  return jobs;
+}
+
+export function yamlNeeds(text, expected, reviewRule) {
+  const jobs = readJobs(text);
+  if (!jobs || Object.keys(expected).some(name => !jobs.has(name))) {
+    return { status: "parser_limitation", reason: "Cannot reliably read one replacement graph", referTo: "judge" };
+  }
+  const errors = [];
+  for (const [job, deps] of jobs) {
+    for (const need of expected[job] || []) if (!deps.includes(need)) errors.push(job + " missing " + need);
+    for (const dep of deps) {
+      if (["compile", "lint"].includes(job) || dep === job || (job === "tests" && dep === "package")) {
+        errors.push(job + " invalid dependency " + dep);
+      }
+      if (reviewRule && job === "package" && dep === "compile") errors.push("redundant compile dependency");
+    }
+  }
+  return { status: errors.length ? "fail" : "pass", jobs: Object.fromEntries(jobs), errors };
+}
+
+// EVL-01: use the frozen predicates verbatim. Content, presentation and referral are independent.
+export function validateAnswer(c, raw, available) {
+  const answer = normalizeAnswer(raw);
+  const text = answer.normalized.trim();
+  const checks = c.checks;
+  const json = Object.hasOwn(checks, "jsonEquals") || !!checks.jsonKeys;
+  const strict = json || c.id === "em-handoff-doc";
+  const tests = {};
+  let parsed;
+  if (json) {
+    try {
+      parsed = JSON.parse(text);
+      tests.validJson = true;
+    } catch {
+      tests.validJson = false;
+    }
+  }
+  for (const [name, expected] of Object.entries(checks)) {
+    switch (name) {
+      case "jsonEquals": tests[name] = equal(parsed, expected); break;
+      case "jsonKeys":
+        tests[name] = !!parsed && !Array.isArray(parsed) && typeof parsed === "object" &&
+          equal(Object.keys(parsed).sort(), [...expected].sort());
+        break;
+      case "jsonFields":
+        tests[name] = Object.entries(expected).every(([k, v]) => equal(parsed?.[k], v));
+        break;
+      case "quoteFrom": {
+        const quote = parsed?.[expected.field];
+        tests[name] = typeof quote === "string" && !!quote.trim() && expected.text.includes(quote);
+        break;
+      }
+      case "contains": tests[name] = expected.every(part => text.includes(part)); break;
+      case "excludes": tests[name] = expected.every(part => !text.includes(part)); break;
+      case "matches": tests[name] = expected.every(pattern => new RegExp(pattern).test(text)); break;
+      case "firstLine": tests[name] = text.split("\n")[0] === expected; break;
+      case "maxWords": tests[name] = (text.match(/\S+/g) || []).length <= expected; break;
+      case "yamlNeeds": {
+        answer.yaml = yamlNeeds(text, expected, available.some(f => f.key === "reviewRule"));
+        if (answer.yaml.status !== "parser_limitation") tests[name] = answer.yaml.status === "pass";
+        break;
+      }
+      default: throw new Error("Unknown EVL-01 check");
+    }
+  }
+  const faults = [];
+  if (answer.fenced && (strict || checks.firstLine || c.id === "em-coach" || checks.maxWords)) faults.push("outer_fence");
+  if (tests.validJson === false) faults.push("invalid_json");
+  if (tests.firstLine === false) faults.push("first_line");
+  const failed = Object.keys(tests).filter(k => !tests[k]);
+  return { ...answer, tests, failed, faults, strict, content: failed.length ? "fail" :
+    Object.keys(tests).length ? "pass" : answer.yaml ? "referred" : "not_applicable" };
+}
