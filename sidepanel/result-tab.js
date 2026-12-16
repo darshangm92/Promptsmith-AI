@@ -1,14 +1,15 @@
 // Result tab: empty state, Lyra's clarifying questions (needs_input), and the optimized view with
-// the prompt with highlighted placeholders, fill-in, slots, scorecard,
+// the prompt with highlighted placeholders, fill-in, slots, local checks,
 // refine and test drive. All model text is rendered with textContent through el().
 
 import { STORE, REFINEMENTS, JOB_KIND, targetLabel } from "../shared/constants.js";
+import { checkPrompt } from "../shared/checks.js";
 import { placeholderRegex, filledPrompt, unfilledPlaceholders } from "../shared/result.js";
 import { formatCost } from "../shared/pricing.js";
 import { getProvider } from "../shared/providers.js";
 import {
   el, $, clear, icon, toast, toastError, busy, banner, errorBanner, switchTab, currentTab, on, getSettings,
-  wordsAndTokens, fmtNum, copyText, downloadFile, getCurrentEntry, saveEntryChanges,
+  wordsAndTokens, fmtNum, copyText, downloadFile, getCurrentEntry, getHistory, saveEntryChanges,
 } from "./ui.js";
 import { runForge } from "./forge.js";
 import { runJob } from "./job.js";
@@ -212,7 +213,7 @@ function renderQuestions() {
 // ---------- optimized ----------
 
 function promptPre() {
-  const pre = el("pre", { class: "prompt-pre", tabindex: "0", "aria-label": "Optimized prompt" });
+  const pre = el("pre", { class: "prompt-pre", tabindex: "0", role: "region", "aria-label": showOriginal ? "Your original" : "Optimized prompt" });
   if (showOriginal) {
     pre.textContent = entry.input.roughPrompt;
     return pre;
@@ -236,8 +237,8 @@ function downloadMarkdown() {
   const lines = [
     "# Optimized prompt", "", filledPrompt(entry), "",
     "## Placeholders to fill", "",
-    ...(r.placeholders.length ? r.placeholders.map((p) => `- ${p}${entry.filled?.[p] ? `: ${entry.filled[p]}` : ""}`) : ["None"]), "",
-    "## What changed", "", ...(r.whatChanged.length ? r.whatChanged.map((w) => `- ${w}`) : ["- (not listed)"]), "",
+    ...(r.placeholders?.length ? r.placeholders.map((p) => `- ${p}${entry.filled?.[p] ? `: ${entry.filled[p]}` : ""}`) : ["None"]), "",
+    "## What changed", "", ...(r.whatChanged?.length ? r.whatChanged.map((w) => `- ${w}`) : ["- (not listed)"]), "",
     "## Pro tip", "", r.proTip || "(none)", "",
     "## Original rough prompt", "", entry.input.roughPrompt, "",
     "---", `Forged with PromptSmith AI (Lyra v3) for ${targetLabel(entry.input.targetAI)} on ${new Date(entry.createdAt).toLocaleString()}.`, "",
@@ -311,8 +312,31 @@ function heroCard() {
   ]);
 }
 
+// CHK-01: select across text nodes, including highlighted placeholder values.
+function selectFinding(pre, { start, text }) {
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let offset = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const end = offset + node.length;
+    if (offset <= start && start < end) range.setStart(node, start - offset);
+    if (start + text.length <= end) {
+      range.setEnd(node, start + text.length - offset);
+      pre.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      pre.scrollTop += range.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 2;
+      pre.scrollIntoView({ block: "center" });
+      return;
+    }
+    offset = end;
+  }
+}
+
+// CHK-01: switch the view without re-rendering other cards or clearing unsaved edits.
 function promptCard() {
-  const r = entry.result;
   const star = el("button", {
     class: `icon-btn star-btn ${entry.starred ? "on" : ""}`, type: "button",
     "aria-pressed": String(!!entry.starred), "aria-label": entry.starred ? "Unstar" : "Star", title: entry.starred ? "Unstar" : "Star to keep forever",
@@ -363,16 +387,21 @@ function promptCard() {
     el("span", { text: "Show my original" }),
   ]);
 
-  return card("", [
+  const node = card("", [
     el("div", { class: "card-head" }, [el("h2", { class: "card-title" }, [icon("sparkles"), title]), star]),
     el("div", { class: "prompt-actions" }, [copyBtn, insertBtn, el("div", { class: "menu-wrap" }, [openBtn]), dlBtn]),
     pre,
     el("div", { class: "card-foot" }, [toggle, stats]),
   ]);
+  function select(finding) {
+    if (showOriginal !== (finding.kind === "dropped")) toggle.querySelector("input").click();
+    selectFinding(pre, finding);
+  }
+  return { node, select };
 }
 
 function placeholdersCard() {
-  const list = entry.result.placeholders;
+  const list = entry.result.placeholders || [];
   if (!list.length) return null;
   const inputs = list.map((p, i) => el("input", { class: "input", id: `ph-${i}`, type: "text", maxlength: "500", value: entry.filled?.[p] || "", placeholder: "Type the real value" }));
   const apply = async () => {
@@ -396,8 +425,8 @@ function placeholdersCard() {
 
 function whatChangedCard() {
   const r = entry.result;
-  const items = [...r.whatChanged];
-  if (entry.pass === "refine" && r.changedSections.length) items.unshift(`Changed: ${r.changedSections.join(", ")}`);
+  const items = [...(r.whatChanged || [])];
+  if (entry.pass === "refine" && r.changedSections?.length) items.unshift(`Changed: ${r.changedSections.join(", ")}`);
   if (!items.length) return null;
   return card("", [
     el("h2", { class: "card-title" }, [icon("check"), el("span", { text: "What changed" })]),
@@ -407,7 +436,7 @@ function whatChangedCard() {
 
 function slotsCard() {
   const slots = entry.result.slots;
-  if (!slots.length) return null;
+  if (!slots?.length) return null;
   const count = (s) => slots.filter((x) => x.status === s).length;
   const summary = `${count("filled")} filled · ${count("defaulted")} default · ${count("placeholder")} placeholder`;
   return collapsible("CO-STAR slots", summary, getSettings().showDetails, [
@@ -419,18 +448,43 @@ function slotsCard() {
   ]);
 }
 
-function scorecardCard() {
-  const r = entry.result;
-  if (!r.scorecard.length) return null;
-  const passed = r.scorecard.filter((s) => s.result === "PASS").length;
-  return collapsible("Verification scorecard", `${passed}/${r.scorecard.length} pass`, getSettings().showDetails, [
-    el("div", { class: "score-rows" }, r.scorecard.map((s) => el("div", { class: "score-row" }, [
-      el("span", { text: s.criterion }),
-      el("span", { class: `pill ${s.result === "PASS" ? "pass" : "fail"}`, text: s.result }),
-    ]))),
-    r.revisionNote ? el("p", { class: "hint", text: `Revised: ${r.revisionNote}` }) : null,
-    r.residualRisk ? banner(`Residual risk: ${r.residualRisk}`, "warn") : null,
+// CHK-01: a declared default is information, not an invented-fact warning.
+function findingRow(finding, select) {
+  const { kind, text, source, declared } = finding;
+  const original = kind === "dropped";
+  const label = {
+    added: declared ? "Lyra's default" : "Not from you",
+    dropped: original && source !== "original" ? `Missing from the prompt (from your ${source})` : "Missing from the prompt",
+    unfilled: "Still to fill",
+    style: /^think/i.test(text) ? "Consider removing this reasoning instruction" : "Consider removing this emphasis",
+  }[kind];
+  const action = original ? "Show in original" : "Show in prompt";
+  return el("li", {}, [
+    el("div", {}, [el("strong", { text: label }), " ", el("code", { text }),
+      kind === "added" && !declared ? ". Confirm or remove it." : null]),
+    original && source !== "original" ? null : el("button", {
+      type: "button", class: "btn small", text: action, "aria-label": `${action}: ${text}`,
+      onclick: () => select(finding),
+    }),
   ]);
+}
+
+// CHK-01: only older refinements need to read the Library.
+function checksCard(select) {
+  const current = entry;
+  const box = card("checks", [el("h2", { class: "card-title", text: "Checks" })]);
+  function show(history) {
+    const { findings, complete } = checkPrompt(current, history);
+    if (!complete) box.append(el("p", { text: "An earlier version is unavailable. The check for added facts was skipped." }));
+    if (findings.length) {
+      box.append(el("ul", { class: "findings" }, findings.map((f) => findingRow(f, select))));
+    } else if (complete) {
+      box.append(el("p", { text: "No issues found by 4 local checks" }));
+    }
+  }
+  if (current.pass === "refine" && !current.checkContext) getHistory().then(show, () => show([]));
+  else show([]);
+  return box;
 }
 
 function proTipCard() {
@@ -441,9 +495,9 @@ function proTipCard() {
 function diagnosisCard() {
   const r = entry.result;
   const lines = [];
-  if (r.diagnosis.intent) lines.push(el("p", { text: r.diagnosis.intent }));
-  for (const g of r.diagnosis.gaps) lines.push(el("p", { class: "hint", text: `Gap: ${g}` }));
-  for (const a of r.assumptions) lines.push(el("p", { class: "hint", text: `Assumed: ${a}` }));
+  if (r.diagnosis?.intent) lines.push(el("p", { text: r.diagnosis.intent }));
+  for (const g of r.diagnosis?.gaps || []) lines.push(el("p", { class: "hint", text: `Gap: ${g}` }));
+  for (const a of r.assumptions || []) lines.push(el("p", { class: "hint", text: `Assumed: ${a}` }));
   if (!lines.length) return null;
   return collapsible("Diagnosis & assumptions", "", false, lines);
 }
@@ -530,8 +584,9 @@ function testDriveCard() {
 }
 
 function renderOptimized() {
+  const prompt = promptCard();
   root().append(...[
-    heroCard(), promptCard(), placeholdersCard(), whatChangedCard(), slotsCard(), scorecardCard(),
+    heroCard(), prompt.node, checksCard(prompt.select), placeholdersCard(), whatChangedCard(), slotsCard(),
     proTipCard(), diagnosisCard(), refineCard(), testDriveCard(),
   ].filter(Boolean));
 }

@@ -506,12 +506,14 @@ mark.ph.filled { background: rgba(34,197,94,.16); color: var(--good); outline-co
 .legend .l-defaulted::before { background: var(--info); }
 .legend .l-placeholder::before { background: var(--warn); }
 
-.score-rows { display: flex; flex-direction: column; gap: 6px; }
-.score-row { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; font-size: 12px; }
-.score-row span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.pill { flex: none; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; letter-spacing: .04em; }
-.pill.pass { background: rgba(34,197,94,.14); color: var(--good); }
-.pill.fail { background: rgba(239,68,68,.14); color: var(--bad); }
+/* CHK-01 */
+.checks p { margin-bottom: 0; }
+.findings { padding: 0; list-style: none; margin-bottom: 0; }
+.findings li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.findings li + li { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.findings li > div { flex: 1 1 165px; min-width: 0; overflow-wrap: anywhere; }
+.findings code { font: 12px/1.5 var(--mono); background: var(--surface-3); }
+.findings .btn:focus-visible, .prompt-pre:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .protip { display: flex; gap: 10px; align-items: flex-start; background: var(--grad-soft), var(--surface); }
 .protip .ico { color: var(--warn); width: 18px; height: 18px; margin-top: 1px; }

@@ -42,7 +42,7 @@ export const TARGETS = Object.freeze([
 export const MODES = Object.freeze([
   { id: "AUTO", label: "Auto", hint: "Lyra picks BASIC or DETAIL from the request." },
   { id: "BASIC", label: "Basic", hint: "Smart defaults, no questions, instant prompt." },
-  { id: "DETAIL", label: "Detail", hint: "Up to 3 clarifying questions, full scorecard." },
+  { id: "DETAIL", label: "Detail", hint: "Up to 3 clarifying questions." },
 ]);
 
 export const REQUEST_TYPES = Object.freeze([

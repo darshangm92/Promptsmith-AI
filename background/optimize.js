@@ -3,6 +3,7 @@
 
 import { STORE, MAX_PROMPT_CHARS, MAX_EXTRA_CHARS, MAX_REFINEMENT_CHARS, MAX_ANSWERS, TARGETS, MODES, REQUEST_TYPES } from "../shared/constants.js";
 import { needsKey, getProvider } from "../shared/providers.js";
+import { refinementContext } from "../shared/checks.js";
 import { parseModelJson, normalizeResult, filledPrompt } from "../shared/result.js";
 import { clipRaw } from "../shared/debug.js";
 import { priceFor, costFor } from "../shared/pricing.js";
@@ -17,12 +18,13 @@ function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
 }
 
+// CHK-01: use the same storage snapshot for the parent and any 1.x ancestors.
 async function findEntry(id) {
-  if (!id) return null;
+  if (!id) return {};
   const data = await chrome.storage.local.get([STORE.HISTORY, STORE.CURRENT]);
   const current = data[STORE.CURRENT];
-  if (current && current.id === id) return current;
-  return (data[STORE.HISTORY] || []).find((e) => e.id === id) || null;
+  const history = data[STORE.HISTORY] || [];
+  return { parent: current?.id === id ? current : history.find((e) => e.id === id), history };
 }
 
 function cleanInput(payload) {
@@ -63,10 +65,14 @@ export async function runOptimize(payload, progress = () => {}) {
 
   let parent = null;
   let previous = null;
+  let checkContext;
   if (input.pass === "refine" || input.pass === "answers") {
-    parent = await findEntry(payload.parentId);
+    const saved = await findEntry(payload.parentId);
+    parent = saved.parent;
     if (input.pass === "refine") {
       if (!parent || parent.result?.status !== "optimized") throw new HttpError(400, "Couldn't find the prompt to refine. Open it from the Library and try again.");
+      // CHK-01: keep provenance local, outside the message sent to Lyra.
+      checkContext = refinementContext(parent, saved.history);
       previous = {
         targetAI: parent.input.targetAI,
         mode: parent.result.mode,
@@ -138,6 +144,7 @@ export async function runOptimize(payload, progress = () => {}) {
     },
     result,
     filled: {},
+    ...(checkContext ? { checkContext } : {}),
     meta: {
       provider: engine.provider,
       model: engine.model,
