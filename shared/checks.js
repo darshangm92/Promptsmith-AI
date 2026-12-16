@@ -59,10 +59,13 @@ const VERSION_RE = new RegExp("\\b(" + STACK + String.raw`|Go)[ \t]+(?:version[ 
 const TECH_RE = new RegExp("\\b(?:" + STACK + "|CI/CD|DevOps|Go)\\b", "gi");
 const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
 const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|min\b|h\b|d\b|[KMG]i?B\b)|k\b|\b)/gi;
-const UNIT_RE = /^[ \t]*(percent|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b/i;
+// CHK-01: keep the unit in the comparison key for both "2 seconds" and "2-second".
+const DURATION = String.raw`(?:[ \t]+|[-\u2010\u2011])(milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b`;
+const UNIT_RE = new RegExp(String.raw`^(?:${DURATION}|[ \t]*(percent)\b)`, "i");
 const UNITS = { percent: "%", millisecond: "ms", second: "s", minute: "min", hour: "h", day: "d" };
 const COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const COUNT_RE = new RegExp("\\b(?:" + COUNTS.join("|") + ")\\b(?= (?:ideas?|items?|users?|requests?|retries|attempts?|days?|hours?|seconds?|scenarios?|words?|examples?)\\b)", "gi");
+const COUNT_RE = new RegExp(String.raw`\b(?:${COUNTS.join("|")})\b` +
+  String.raw`(?= (?:ideas?|items?|users?|requests?|retries|attempts?|scenarios?|words?|examples?)\b|${DURATION})`, "gi");
 const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,100})'(?!\w)|‘([^’\n]{1,100})’|`([^`\n]{1,100})`/g;
 const DEADLINE_RE = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|tonight)\b/gi;
 const APPROVAL_RE = /\b(?:(?!(?:require[sd]?|need[sd]?|get|obtain|without|before|after) )[a-z]+[ -])?approval\b/gi;
@@ -104,7 +107,8 @@ function amount(value, after) {
   const count = COUNTS.indexOf(value.toLowerCase());
   let n = count < 0 ? value.replace(/^v/i, "").replace(/[, \t]/g, "") : String(count);
   if (/^\d+k$/i.test(n)) n = n.slice(0, -1) + "000";
-  const unit = UNIT_RE.exec(after)?.[1].toLowerCase().replace(/s$/, "");
+  const match = UNIT_RE.exec(after);
+  const unit = match && (match[1] || match[2]).toLowerCase().replace(/s$/, "");
   return unit ? n + (UNITS[unit] || unit) : n;
 }
 

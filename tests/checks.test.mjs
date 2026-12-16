@@ -206,6 +206,46 @@ test("CHK-01 equivalent counts, percentages and durations distinguish changed qu
     ["4", "81%", "10,001", "2ms"]);
 });
 
+test("CHK-01 hyphenated limits match equivalent durations in either direction", () => {
+  for (const [a, b] of [
+    ["Load in 2 seconds", "Keep the 2-second limit."],
+    ["Allow a 30-minute window", "Allow 30 minutes."],
+    ["Set a 5-day deadline", "Finish in 5 days."],
+    ["Wait 1.5s.", "Use a 1.5-second delay."],
+    ["Wait 500 ms.", "Use a 500-millisecond delay."],
+    ["Wait two seconds.", "Use a two-second delay."],
+    ["Wait 2 minutes.", "Use a two\u2011minute delay."],
+    ["Wait 30 min.", "Use a 30-minute delay."],
+  ]) {
+    assert.deepEqual(checkPrompt(entry(a, b)).findings, [], a);
+    assert.deepEqual(checkPrompt(entry(b, a)).findings, [], b);
+  }
+});
+
+test("CHK-01 hyphenated durations retain the value and unit when comparing and selecting changes", () => {
+  for (const [a, b, oldValue, newValue] of [
+    ["Load in 2 seconds", "Keep the 3-second limit.", "2", "3"],
+    ["Allow a 30-minute window", "Allow 30 seconds.", "30", "30"],
+    ["Set a 5-day deadline", "Set a 5-week deadline.", "5", "5"],
+    ["Wait 2ms.", "Use a 2-second delay.", "2ms", "2"],
+    ["Allow 5 retries.", "Set a 5-day deadline.", "5", "5"],
+  ]) {
+    assert.deepEqual(checkPrompt(entry(a, b)).findings, [
+      { kind: "added", text: newValue, start: b.indexOf(newValue), declared: false },
+      { kind: "dropped", text: oldValue, start: a.indexOf(oldValue), source: "original" },
+    ], b);
+  }
+});
+
+test("CHK-01 a numeric fill inherits a hyphenated duration only from the supplied text", () => {
+  const e = entry("Use a [TIME]-second limit.", "Load in 2 seconds.");
+  e.filled = { "[TIME]": "2" };
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt = "Load in 2 minutes.";
+  assert.deepEqual(checkPrompt(e).findings.map((f) => [f.kind, f.source]),
+    [["added", undefined], ["dropped", "filled value"]]);
+});
+
 test("CHK-01 a separate scalar fill can acquire its unit, but changing a supplied deadline still warns", () => {
   const e = entry("Wait [TIME] seconds.", "Wait [TIME] seconds.");
   e.filled = { "[TIME]": "2" };
