@@ -81,7 +81,7 @@ const APPROVAL_RE = /\b(?:(?!(?:require[sd]?|need[sd]?|get|obtain|without|before
 // A preposition alone is weak evidence ("in pass/fail format").
 function looksLikePath(value, before) {
   if (/[.\\@\d_-]/.test(value) || value.startsWith("/") || value.endsWith("/")) return true;
-  if (/^(?:src|tests?|docs|infra|lib|packages|scripts|config)\//.test(value)) return true;
+  if (/^(?:src|tests?|docs|infra|lib|packages|scripts|config|app|apps|services|components|db)\//.test(value)) return true;
   if (/\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+[`'"]?$/i.test(before)) return true;
   if (/^(?:and\/or|pass\/fail|input\/output|client\/server|given\/when\/then|high\/medium\/low)$/i.test(value)) return false;
   return /\b(?:in|under|from|to|into) +[`'"]?$/i.test(before) &&

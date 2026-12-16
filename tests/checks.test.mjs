@@ -353,10 +353,49 @@ for (const [path, withPath, withoutPath] of [
   });
 }
 
+for (const [path, restriction] of [
+  ["app/routes", "Only touch app/routes."],
+  ["apps/web", "Leave apps/web alone."],
+  ["services/auth", "Only touch services/auth"],
+  ["components/forms", "Exclude components/forms."],
+  ["db/migrations", "Do not modify db/migrations"],
+]) {
+  test(`CHK-01 preserves the restriction on ${path} and detects its removal or introduction`, () => {
+    const start = restriction.indexOf(path);
+    const formatted = restriction.replace(path, `\`./${path}\``);
+    assert.deepEqual(checkPrompt(entry(restriction, formatted)).findings, []);
+    assert.deepEqual(checkPrompt(entry(restriction, "Make the change.")).findings,
+      [{ kind: "dropped", source: "original", text: path, start }]);
+    assert.deepEqual(checkPrompt(entry("Make the change.", restriction)).findings,
+      [{ kind: "added", text: path, start, declared: false }]);
+  });
+}
+
+test("CHK-01 existing folder roots work without a location or file operation cue", () => {
+  for (const path of ["src/billing", "test/unit", "tests/unit", "docs/setup", "infra/prod",
+    "lib/core", "packages/web", "scripts/build", "config/local"]) {
+    const restriction = `Refactor ${path}.`;
+    assert.deepEqual(checkPrompt(entry(restriction, "Refactor it.")).findings,
+      [{ kind: "dropped", source: "original", text: path, start: restriction.indexOf(path) }], path);
+  }
+});
+
+test("CHK-01 folder roots require a whole first path segment and leave ordinary words alone", () => {
+  for (const text of [
+    "Compare the app and other apps, their services, components and db.",
+    "Explain webapp/routes, myapps/web, microservices/auth, subcomponents/forms and testdb/migrations.",
+  ]) {
+    assert.deepEqual(checkPrompt(entry(text, "Explain the design.")).findings, []);
+    assert.deepEqual(checkPrompt(entry("Explain the design.", text)).findings, []);
+  }
+});
+
 test("CHK-01 folder roots and location cues survive formatting and distinguish a changed directory", () => {
   assert.deepEqual(checkPrompt(entry("Review ./docs/setup and ./src/billing.", "Review `docs/setup` and **src/billing**.")).findings, []);
   assert.deepEqual(checkPrompt(entry("Change code under services/orders.", "Scope: services/orders.")).findings, []);
   assert.deepEqual(checkPrompt(entry("Scope: services/orders.", "Change code under services/orders.")).findings, []);
+  assert.deepEqual(checkPrompt(entry("Change code under backend/orders.", "Scope: backend/orders.")).findings, []);
+  assert.deepEqual(checkPrompt(entry("Scope: backend/orders.", "Change code under backend/orders.")).findings, []);
   const e = entry("Copy files from services/orders to staging/export.",
     "Copy files from `services/orders` to staging/import.");
   assert.deepEqual(checkPrompt(e).findings.map((f) => [f.kind, f.text]),
