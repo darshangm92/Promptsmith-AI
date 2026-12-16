@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test, expect } from "./fixture.mjs";
 import { draftingExamples } from "../tests/fixtures/drafting.mjs";
+import { LYRA_V3 } from "../background/prompts/lyra.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const rough = (page) => page.getByRole("textbox", { name: "Your rough prompt" });
@@ -36,7 +37,9 @@ test("QA-01 HLT-05 template to Forge to Result keeps drafting hints neutral", as
   await expect(panel).not.toContainText("Template: fill the brackets");
   await fitsPanel(page);
   // A fenced reply exercises the same parser used on imperfect provider output.
-  const prompt = "Write unit tests for the supplied function. Cover errors and boundary cases.";
+  // CHK-01: exercise the full voice block in the rendered Checks card.
+  const voice = LYRA_V3.match(/Voice and authenticity rules:[\s\S]*?(?=Scale this block:)/)[0].trim();
+  const prompt = "Write unit tests for the supplied function. Cover errors and boundary cases.\n" + voice;
   mock.replies.push('```json\n' + JSON.stringify({ optimizedPrompt: prompt, scorecard: ["Zero invented facts"] }) + '\n```');
   await button(page, "Forge prompt").click();
   await button(page, "Forge anyway").click();

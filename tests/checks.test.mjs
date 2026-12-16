@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { checkPrompt, refinementContext } from "../shared/checks.js";
 import { filledPrompt, normalizeResult } from "../shared/result.js";
 import { runOptimize } from "../background/optimize.js";
+import { LYRA_V3 } from "../background/prompts/lyra.js";
 
 function entry(roughPrompt, optimizedPrompt, input = {}, result = {}) {
   return {
@@ -62,6 +63,9 @@ test("CHK-01 a version filled separately survives the next refinement without fa
   child.checkContext = refinementContext(parent);
   assert.deepEqual(checkPrompt(child).findings, []);
   assert.deepEqual(checkPrompt(entry("18 retries", "Use Node 18")).findings.map((f) => f.text), ["Node 18", "18"]);
+  assert.deepEqual(checkPrompt(entry("Fix the tests", "Use Node 18", {
+    answers: [{ question: "How many retries?", answer: "18" }],
+  })).findings.filter((f) => f.kind === "added").map((f) => f.text), ["Node 18"]);
   assert.deepEqual(checkPrompt(entry("Use Node 18", "Use Java 18")).findings.map((f) => f.text), ["Java 18", "Node 18"]);
 });
 
@@ -93,6 +97,97 @@ const faithful = [
   ["Keep 99.9% uptime for 1,000 users.", "Support 1000 users with 99.9% uptime."],
   ["POST /charges, then call Orders.save().", "1) POST `/charges`.\n2) Call `Orders.save()`."],
 ];
+
+test("CHK-01 the production LYRA voice block and adapted style examples are instructions", () => {
+  const voice = LYRA_V3.match(/Voice and authenticity rules:[\s\S]*?(?=Scale this block:)/)[0];
+  assert.match(voice, /"As an AI\.\.\."/);
+  assert.match(voice, /"unlock"/);
+  const e = entry("Write an email to my client saying the report is late",
+    `Tell my client the report is late.\n${voice}Avoid filler phrases like “As a reminder” and “To sum up”.`);
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += '\nAddress it to "Blue Oak" by Friday. Avoid contacting "Red Pine".';
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(), ["Blue Oak", "Friday", "Red Pine"]);
+});
+
+test("CHK-01 XML structure and numbered Markdown headings leave real values selectable", () => {
+  const e = entry("Review my code", [
+    "<output_format><reviewSteps>", "## 1. Context", "**2. Task**", "Step 3: Review",
+    "### **Step 4:** Report", "  **5)** Verify", "## 6.1 Details", "</reviewSteps></output_format>",
+  ].join("\n"));
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += '\n<task_details>\nStep 7: Use Node 18 within 3 days.\n## 99.9% uptime\n</task_details>';
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text), ["Node 18", "3", "99.9%"]);
+  for (const f of findings) assert.equal(filledPrompt(e).slice(f.start, f.start + f.text.length), f.text);
+});
+
+test("CHK-01 prose abbreviations and slashes are distinct from paths and tool requirements", () => {
+  const e = entry("Write login tests", "For DevOps teams use pass/fail and/or Given/When/Then, e.g., in CI/CD reports (i.e. automation).");
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += "\nRequire CI/CD. Read src/tests, /orders, a/b.js and trace.log.";
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(), ["/orders", "CI/CD", "a/b.js", "src/tests", "trace.log"]);
+});
+
+test("CHK-01 language and platform names tolerate casing across all sources and inherited fills", () => {
+  const parent = entry("Write javascript tests", "Use JavaScript with [TOOL]", {
+    extra: "typescript", answers: [{ question: "Where?", answer: "github" }],
+  });
+  parent.filled = { "[TOOL]": "playwright" };
+  const child = entry(parent.input.roughPrompt, "Use JavaScript, TypeScript, Playwright and GitHub with Docker.",
+    { refinement: "Use docker" });
+  child.pass = "refine";
+  child.checkContext = refinementContext(parent);
+  const next = entry(parent.input.roughPrompt, child.result.optimizedPrompt);
+  next.pass = "refine";
+  next.checkContext = refinementContext(child);
+  assert.deepEqual(checkPrompt(next).findings, []);
+  assert.deepEqual(checkPrompt(entry("Use TypeScript and GitHub.", "Use typescript and github.")).findings, []);
+  assert.deepEqual(checkPrompt(entry("Use saveDraft in Cart.js", "Use savedraft in cart.js")).findings
+    .filter((f) => f.kind === "dropped").map((f) => f.text), ["saveDraft", "Cart.js"]);
+});
+
+test("CHK-01 examples do not prescribe a stack, actual technologies and business constraints still warn", () => {
+  const e = entry("Explain language options", "Discuss different stacks, e.g., JavaScript or TypeScript.");
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += "\nUse TypeScript and Redis. Deploy on GitHub by Friday. Require manager approval. Limit to 20 users and 50ms.";
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text).sort(), ["20", "50ms", "Friday", "GitHub", "Redis", "TypeScript", "manager approval"]);
+  assert.ok(findings.every((f) => f.kind === "added" && !f.declared));
+});
+
+test("CHK-01 equivalent counts, percentages and durations distinguish changed quantities and units", () => {
+  const e = entry("Give three ideas. Target 80 percent of 10k users within 2 seconds.",
+    "Give 3 ideas. Target 80% of 10,000 users within 2s.");
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt = "Give 4 ideas. Target 81% of 10,001 users within 2ms.";
+  assert.deepEqual(checkPrompt(e).findings.filter((f) => f.kind === "added").map((f) => f.text),
+    ["4", "81%", "10,001", "2ms"]);
+});
+
+test("CHK-01 a single confirmed runtime is credited only on an unambiguous affirmative answer", () => {
+  const check = (question, answer) => checkPrompt(entry("Fix this", "Use Node 18.", { answers: [{ question, answer }] })).findings;
+  assert.deepEqual(check("Is this Node 18?", "Yes."), []);
+  for (const pair of [["Is this Node 18?", "No"], ["Is this Node 18?", ""], ["Is this Node 18 or Node 20?", "Yes"],
+    ["Why Node 18?", "Yes"], ["Is this not Node 18?", "Yes"]]) {
+    assert.deepEqual(check(...pair).map((f) => f.text), ["Node 18"]);
+  }
+});
+
+test("CHK-01 an explicit version replacement supersedes only the earlier value of the same runtime", () => {
+  const e = entry("Use Node 18 and Java 17.", "Use Node 20.", { refinement: "Use Node 20 instead." });
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text), ["Java 17"]);
+  const next = entry(e.input.roughPrompt, "Use Node 20 and Java 17.", { refinement: "Be brief." });
+  next.pass = "refine";
+  next.checkContext = refinementContext(e);
+  assert.deepEqual(checkPrompt(next).findings, []);
+  next.input.refinement = "Use Node 22 instead";
+  next.result.optimizedPrompt = "Use Node 22 and Java 17.";
+  assert.deepEqual(checkPrompt(next).findings, []);
+  next.result.optimizedPrompt = "Use Node 20 and Java 17.";
+  assert.deepEqual(checkPrompt(next).findings.map((f) => [f.kind, f.text]), [["added", "Node 20"], ["dropped", "Node 22"]]);
+  e.input.refinement = "Also test Node 20.";
+  assert.deepEqual(checkPrompt(e).findings.map((f) => f.text), ["Node 18", "Java 17"]);
+});
 for (const [i, [rough, result]] of faithful.entries()) {
   test(`CHK-01 faithful rewrite ${i + 1} has no added or dropped facts`, () => {
     assert.deepEqual(checkPrompt(entry(rough, result)).findings, []);

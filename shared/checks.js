@@ -22,7 +22,7 @@ export function refinementContext(parent, history = []) {
   return { records, complete: false };
 }
 
-// CHK-01: hide placeholders and list markers without moving the following text.
+// CHK-01: hide matched spans without moving the following text.
 function mask(text, spans) {
   let out = "";
   let last = 0;
@@ -33,54 +33,126 @@ function mask(text, spans) {
   return out + text.slice(last);
 }
 
-// Prefer a whole URL, path or version over its component names and numbers.
-// Avoid treating ordinary prose, apostrophes and Markdown punctuation as names.
-const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
-const PATH_RE = /(?<![\w/<])(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|[\w.-]+[\\/])[\w.@/-][\w.@/\\-]*/g;
-const VERSION_RE = /\b(Node(?:\.js)?|Python|Java|React|TypeScript|PostgreSQL|Go|Ruby|Chrome|Playwright|Kubernetes)[ \t]+(?:version[ \t]+)?v?(\d+(?:\.\d+)*)\b/gi;
-const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
-const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|[KMG]i?B\b)|\b)/gi;
-const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,100})'(?!\w)|‘([^’\n]{1,100})’|`([^`\n]{1,100})`/g;
-
-function keyFor(text, re, match) {
-  if (re === VERSION_RE) return match[1].toLowerCase().replace(/^node\.js$/, "node") + " " + match[2];
-  if (re === NUMBER_RE) return text.replace(/^v/i, "").replace(/[, \t]/g, "");
-  if (re === PATH_RE) return text.replace(/^\.\//, "");
-  return text;
+// CHK-01: blank just the structural characters. Keep the content of a tag,
+// including attribute values, and the numbers in a heading's actual title.
+function withoutStructure(text) {
+  const blank = (s) => " ".repeat(s.length);
+  return text
+    .replace(/<\/?[a-zA-Z_][\w:.-]*(?=[\s/>])|\/>/g, blank)
+    .replace(/^[ \t>]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*{1,2}|__)?(?:step[ \t]+\d+[:.)]|\d+[.)]|\(\d+\))(?=\s|\*|_|$)/gim, blank)
+    .replace(/^[ \t]*#{1,6}[ \t]+\d+(?:\.\d+)+\.?(?=[ \t]+[A-Z])/gm, blank);
 }
 
-/** CHK-01: index facts once per source. Keep the first position of a repeated fact. */
+// A bare slash between words isn't sufficient evidence of a path.
+const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
+const PATH_RE = /(?<![\w/<])(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|[\w.-]+[\\/])[\w.@/-][\w.@/\\-]*/g;
+const STACK = "Node(?:\\.js)?|Python|Java(?:Script)?|React|TypeScript|PostgreSQL|Ruby|Chrome|Playwright|Kubernetes|GitHub|Docker|Redis|MySQL|MongoDB|Rust|Selenium|Cypress|AWS|Azure|GCP";
+const VERSION_RE = new RegExp("\\b(" + STACK + String.raw`|Go)[ \t]+(?:version[ \t]+)?v?(\d+(?:\.\d+)*)\b`, "gi");
+const TECH_RE = new RegExp("\\b(?:" + STACK + "|CI/CD|DevOps|Go)\\b", "gi");
+const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
+const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|[KMG]i?B\b)|k\b|\b)/gi;
+const COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const COUNT_RE = new RegExp("\\b(?:" + COUNTS.join("|") + ")\\b(?= (?:ideas?|items?|users?|requests?|retries|attempts?|days?|hours?|seconds?|scenarios?|words?|examples?)\\b)", "gi");
+const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,100})'(?!\w)|‘([^’\n]{1,100})’|`([^`\n]{1,100})`/g;
+const DEADLINE_RE = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|tonight)\b/gi;
+const APPROVAL_RE = /\b(?:(?!requires? |needs? |get |obtain )[a-z]+[ -])?approval\b/gi;
+
+// CHK-01: a file extension, explicit path syntax or a filesystem operation
+// distinguishes relative paths from prose such as pass/fail or Given/When/Then.
+function looksLikePath(value, before) {
+  return /[.\\@\d_-]/.test(value) || value.startsWith("/") ||
+    /(?:[`'"]|\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+)$/.test(before);
+}
+
+// CHK-01: look for a list of examples of wording. Do not ignore whole voice
+// sections, or treat every quoted name following "avoid" as an example.
+function wordingExample(before) {
+  const lead = before.replace(QUOTED_RE, "").trimEnd();
+  return /\b(?:meta-commentary|transitions?|buzzwords?|filler|clichés?|phrases?|expressions?)\b[^.;!?\n)]{0,100}$/i.test(lead);
+}
+
+// CHK-01: distinguish examples and generic terminology from stack choices.
+function incidentalTechnology(value, before, after) {
+  const required = /\b(?:use|using|require[sd]?|implement|enable|set up|configure|enforce|via|with|through|written in)\s+(?:a\s+)?$/i.test(before) ||
+    /^\s+(?:is\s+)?(?:required|mandatory|must)\b/i.test(after);
+  if (required) return false;
+  return /(?:\be\.g\.|\bfor example|\bsuch as)[^.;!?\n]{0,100}$/i.test(before) ||
+    /^(?:ci\/cd|devops|go)$/i.test(value) || (value.toLowerCase() === "react" && /^\s+to\b/i.test(after));
+}
+
+// CHK-01: case-fold product names only, preserving identifier and path case.
+function product(name) {
+  return name.toLowerCase().replace(/^node\.js$/, "node");
+}
+
+// CHK-01: compare amounts in a common notation without changing the selected span.
+function amount(value, after) {
+  const count = COUNTS.indexOf(value.toLowerCase());
+  let n = count < 0 ? value.replace(/^v/i, "").replace(/[, \t]/g, "") : String(count);
+  if (/^\d+k$/i.test(n)) n = n.slice(0, -1) + "000";
+  if (/^\s*percent\b/i.test(after)) return n + "%";
+  if (/^\s*milliseconds?\b/i.test(after)) return n + "ms";
+  if (/^\s*seconds?\b/i.test(after)) return n + "s";
+  return n;
+}
+
+/** CHK-01: index whole facts before their parts, retaining the first displayed position. */
 function indexFacts(text) {
   const facts = new Map();
   const versionNumbers = new Set();
+  const products = new Set();
   const numberOnly = /^v?(\d+(?:\.\d+)*)$/i.exec(text.trim())?.[1];
-  const plain = text.replace(/^[ \t]*(?:\d+[.)]|\(\d+\))(?=\s)/gm, (s) => " ".repeat(s.length));
+  const plain = withoutStructure(text);
   let remaining = plain;
-  for (const re of [URL_RE, PATH_RE, VERSION_RE, IDENTIFIER_RE, QUOTED_RE, NUMBER_RE]) {
+  for (const re of [URL_RE, PATH_RE, VERSION_RE, TECH_RE, IDENTIFIER_RE, QUOTED_RE, DEADLINE_RE, APPROVAL_RE, NUMBER_RE, COUNT_RE]) {
     const spans = [];
     for (const match of remaining.matchAll(re)) {
       const quoted = re === QUOTED_RE;
       const value = quoted ? match.slice(1).find(Boolean).trim() : match[0].replace(/[.,;:!?)\]}]+$/, "");
       if (!value || (quoted && !/^[\p{L}\w .-]+$/u.test(value))) continue;
       const start = match.index + match[0].indexOf(value);
-      if (quoted && (plain.slice(start, start + value.length) !== value || !/\p{L}/u.test(value))) continue;
-      const key = keyFor(value, re, match);
+      const end = start + value.length;
+      const before = plain.slice(Math.max(0, start - 240), start);
+      const after = plain.slice(end, end + 60);
+      if (re === PATH_RE && (!looksLikePath(value, before.toLowerCase()) || /^ci\/cd$/i.test(value))) continue;
+      if (re === IDENTIFIER_RE && /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(value) && after.startsWith(".")) continue;
+      if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value) || wordingExample(before.slice(0, -1)))) continue;
+      let key = value;
       const version = re === VERSION_RE ? match[2] : null;
-      if (version) versionNumbers.add(version);
-      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, numberOnly });
-      spans.push({ start, end: start + value.length });
+      if (version) {
+        key = product(match[1]) + " " + version;
+        versionNumbers.add(version);
+        products.add(product(match[1]));
+      }
+      if (re === TECH_RE) {
+        // Preserve case-sensitive filenames and identifiers such as react.js.
+        if (before.endsWith(".") || /^\.\w/.test(after)) continue;
+        key = product(value);
+        products.add(key);
+        if (incidentalTechnology(value, before, after)) {
+          spans.push({ start, end });
+          continue;
+        }
+      }
+      if (re === PATH_RE) key = value.replace(/^\.\//, "");
+      if (re === NUMBER_RE || re === COUNT_RE) key = amount(value, after);
+      if (re === DEADLINE_RE || re === APPROVAL_RE) key = value.toLowerCase();
+      const runtime = version ? product(match[1]) : null;
+      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, runtime, numberOnly, tech: re === TECH_RE });
+      spans.push({ start, end });
     }
     if (spans.length) remaining = mask(remaining, spans);
   }
-  return { facts, plain, versionNumbers, numberOnly };
+  return { facts, plain, products, versionNumbers, numberOnly };
 }
 
 // A name may gain or lose quotation marks in a faithful rewrite.
-function contains(index, key, fact) {
+function contains(index, key, fact, namedRuntime = false) {
   if (index.facts.has(key)) return true;
+  if (fact.tech && index.products.has(key)) return true;
   // A version may be supplied separately, e.g. "18" in a fill or an answer.
   // Do not equate two different named runtimes just because both use 18.
-  if (fact.version && index.numberOnly === fact.version) return true;
+  if (fact.version && namedRuntime && index.numberOnly === fact.version) return true;
   if (fact.numberOnly && index.versionNumbers.has(key)) return true;
   if (!fact.quoted) return false;
   let at = index.plain.indexOf(fact.text);
@@ -91,22 +163,52 @@ function contains(index, key, fact) {
   return false;
 }
 
-/** CHK-01: compare the visible result to the user's words, never to Lyra's questions or previous output. */
+// CHK-01: credit a precise version the user confirmed, never other text
+// from a question, a choice between versions or an unanswered suggestion.
+function confirmedAnswer({ question, answer }) {
+  if (!/^yes[.!]?$/i.test(answer.trim())) return answer;
+  const proposed = /^Is this (.+)\?$/i.exec(question?.trim())?.[1];
+  if (!proposed) return answer;
+  return proposed.match(VERSION_RE)?.[0] === proposed ? proposed : answer;
+}
+
+// CHK-01: records are newest first. Only retire an older version for an
+// explicit replacement of that same product, never for "also test Node 20".
+function indexSources(rough, records) {
+  const sources = [{ source: "original", text: mask(rough, findBrackets(rough)), age: records.length }];
+  for (const [age, record] of records.entries()) {
+    if (record.extra) sources.push({ source: "notes", text: record.extra, age });
+    for (const [i, a] of (record.answers || []).entries()) {
+      if (a.answer) sources.push({ source: `answer ${i + 1}`, text: confirmedAnswer(a), age });
+    }
+    if (record.refinement) sources.push({ source: "refinement", text: record.refinement, age });
+    for (const value of Object.values(record.filled || {})) {
+      if (value) sources.push({ source: "filled value", text: value, age });
+    }
+  }
+  const indexed = sources.map(({ source, text, age }) => ({ source, age, ...indexFacts(text) }));
+  const replacements = new Map();
+  for (const s of indexed) {
+    if (s.source !== "refinement") continue;
+    const replacement = /^use (.+) instead[.!]?$/i.exec(s.plain.trim())?.[1];
+    if (!replacement || replacement.match(VERSION_RE)?.[0] !== replacement) continue;
+    const [version] = s.facts.values();
+    if (!replacements.has(version.runtime)) replacements.set(version.runtime, s.age);
+  }
+  for (const s of indexed) {
+    for (const [key, fact] of s.facts) {
+      if (replacements.get(fact.runtime) < s.age) s.facts.delete(key);
+    }
+  }
+  return indexed;
+}
+
+/** CHK-01: compare the visible result to the user's words and confirmed facts. */
 export function checkPrompt(entry, history = []) {
   const findings = [];
   const rough = entry.input?.roughPrompt || "";
-  const sources = [{ source: "original", text: mask(rough, findBrackets(rough)) }];
   const { records, complete } = refinementContext(entry, history);
-  for (const record of records) {
-    if (record.extra) sources.push({ source: "notes", text: record.extra });
-    for (const [i, a] of (record.answers || []).entries()) {
-      if (a.answer) sources.push({ source: `answer ${i + 1}`, text: a.answer });
-    }
-    if (record.refinement) sources.push({ source: "refinement", text: record.refinement });
-    for (const value of Object.values(record.filled || {})) {
-      if (value) sources.push({ source: "filled value", text: value });
-    }
-  }
+  const indexed = indexSources(rough, records);
 
   const prompt = filledPrompt(entry);
   const holes = [];
@@ -118,11 +220,11 @@ export function checkPrompt(entry, history = []) {
   }
   const body = mask(prompt, holes);
   const result = indexFacts(body);
-  const indexed = sources.map(({ source, text }) => ({ source, ...indexFacts(text) }));
   if (complete) {
     const defaults = indexFacts((entry.result?.assumptions || []).join("\n"));
     for (const [key, fact] of result.facts) {
-      if (!indexed.some((s) => contains(s, key, fact))) {
+      const namedRuntime = fact.version && indexed.some((s) => s.facts.has(fact.runtime));
+      if (!indexed.some((s) => contains(s, key, fact, namedRuntime))) {
         findings.push({ kind: "added", text: fact.text, start: fact.start, declared: contains(defaults, key, fact) });
       }
     }
