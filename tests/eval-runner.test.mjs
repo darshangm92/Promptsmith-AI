@@ -1,5 +1,5 @@
 // EVL-01: exercise the shipping optimizer in an isolated Node process.
-// Every test uses the mock branch. No account or provider access.
+// Canned replies or a stubbed fetch only. No account or provider access.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -12,7 +12,7 @@ import { createClient } from "../tools/eval/client.mjs";
 import { mockTransport } from "../tools/eval/mock.mjs";
 import { evaluate } from "../tools/eval/pipeline.mjs";
 import { summarize, wilson } from "../shared/eval/summary.js";
-import { dimensions, validateVerdict } from "../shared/eval/protocol.js";
+import { dimensions, normalizeVerdict, validateVerdict } from "../shared/eval/protocol.js";
 
 const dry = options(["--dry-run"]);
 async function simulate({ faults, config = dry, rows = cases, change, append = () => {} } = {}) {
@@ -93,15 +93,18 @@ test("EVL-01 two reproducible offline runs use production Auto, both orders, ind
       const votes = events.filter(a => a.job === "judge" && [pair, pair[1] + pair[0]].includes(a.label));
       assert.equal(votes.length, 2);
       assert.equal(votes[0].label, votes[1].label[1] + votes[1].label[0]);
-      const [first, second] = votes.map(({ request }) => {
+      const [first, second] = votes.map(({ request, label }) => {
         assert.ok(!request.fallbacks);
         const data = JSON.parse(request.messages[0].content);
         assert.deepEqual(Object.keys(data), ["task", "input", "facts", "criteria", "first", "second"]);
         assert.deepEqual(data.facts, c.facts);
         assert.deepEqual(data.criteria, c.criteria);
         assert.equal(data.task, task);
-        for (const candidate of [data.first, data.second]) {
+        for (const [index, candidate] of [data.first, data.second].entries()) {
           assert.ok(!("variant" in candidate || "model" in candidate || "prompt" in candidate));
+          const expected = label[index] === "A" ? [] : row.facts.supplied.C;
+          assert.deepEqual(candidate.supplied, expected);
+          assert.deepEqual(candidate.available, expected);
         }
         return data;
       });
@@ -126,7 +129,10 @@ test("EVL-01 faults preserve all 36 cases, failed usage, omissions, graph referr
       assert.ok(counts.failures > 0);
     }
   }
-  const { providerFailures, productFailures, judgeFailures, comparisons } = summary.cohorts.all;
+  const { providerFailures, productFailures, providerOrProductFailures, judgeFailures, comparisons } = summary.cohorts.all;
+  const combined = new Set([...providerFailures.ids, ...productFailures.ids]);
+  assert.equal(providerOrProductFailures.rate, combined.size / cases.length);
+  assert.deepEqual(new Set(providerOrProductFailures.ids), combined);
   assert.ok(providerFailures.ids.includes("qa-coverage"));
   assert.ok(productFailures.ids.includes("dev-migration"));
   assert.ok(judgeFailures.ids.includes("em-staffing"));
@@ -168,7 +174,9 @@ test("EVL-01 faults preserve all 36 cases, failed usage, omissions, graph referr
   assert.ok(events("rate_limit")[0].retry);
   assert.ok(events("availability").every(e => e.usage.input > 0 && e.estimatedUsd > 0 && e.raw));
   assert.equal(summary.usage.missingUsageAttempts.length, 3);
-  assert.equal(summary.usage.retries, 5);
+  assert.equal(summary.usage.retries, 11); // Five transport plus six malformed vote retries.
+  assert.equal(summary.byJob.judge.retries, 6);
+  assert.equal(attempts.filter(e => e.job === "judge" && e.id === "pm-story-acceptance").length, 6);
 });
 
 test("EVL-01 a fabricated audit excerpt cannot inform the pair judge or remove the unaffected pair", async () => {
@@ -221,6 +229,7 @@ test("EVL-01 fail both-order controls closed, including a position-biased fake t
   assert.equal(summary.usage.calls, 4);
   assert.equal(summary.cohorts.all.comparisons.CB.failures, 36);
   assert.equal(summary.cohorts.all.comparisons.CB.interval95, null);
+  assert.equal(summary.cohorts.all.comparisons.CB.conclusion, "inconclusive");
 });
 
 test("EVL-01 budget refuses even a retry before transport and lists every blocked case", async () => {
@@ -293,4 +302,205 @@ test("EVL-01 Wilson 95 percent includes chance for sparse decisions and handles 
   assert.ok(Math.abs(wilson(10, 10)[0] - 0.72247) < 0.0001);
   assert.ok(wilson(2, 2)[0] < 0.5);
   assert.ok(wilson(0, 10)[1] < 0.5);
+});
+
+// EVL-01 B1: inject only the requested model text into a canned envelope.
+function editReply(context, original, edit) {
+  const data = JSON.parse(original(context).raw);
+  if (data.content) data.content[0].text = edit(data.content[0].text);
+  else data.choices[0].message.content = edit(data.choices[0].message.content);
+  return { status: 200, raw: JSON.stringify(data) };
+}
+
+const fence = text => "```json\n" + text + "\n```";
+const oneCase = cases.slice(0, 1);
+
+test("EVL-01 B1 one enclosing fence or impossible omission label preserves all 108 comparisons independently", async () => {
+  const clean = await simulate();
+  for (const [mode, count] of [["audit", 36], ["judge", 21], ["missing", 160], ["questions", 1],
+    ["placeholders", 1], ["yaml", 2], ["control", 4]]) {
+    let votes = 0;
+    let changed = 0;
+    const run = await simulate({ change(ctx, original) {
+      if (mode === "missing" && ctx.job === "judge") {
+        return editReply(ctx, original, text => {
+          if (text.includes('"unavailable"')) changed++;
+          return text.replaceAll('"unavailable"', '"missing"');
+        });
+      }
+      if (ctx.job !== mode || (mode === "judge" && ++votes % 10) ||
+          (["questions", "placeholders"].includes(mode) && changed)) return;
+      changed++;
+      return editReply(ctx, original, fence);
+    } });
+    assert.equal(changed, count);
+    assert.deepEqual(run.results, clean.results);
+    assert.deepEqual(run.controls, clean.controls);
+    assert.equal(run.summary.usage.retries, 0);
+    for (const pair of Object.values(run.summary.cohorts.all.comparisons)) assert.equal(pair.covered, 36);
+    if (mode === "missing") {
+      assert.equal(run.summary.labelCorrections.length, 408);
+      assert.ok(run.summary.labelCorrections.every(c => c.from === "missing" && c.to === "unavailable"));
+    } else {
+      assert.equal(run.summary.formatViolations.length, count);
+      for (const { seq, violations } of run.summary.formatViolations) {
+        assert.deepEqual(violations, ["outer_fence"]);
+        const event = run.attempts[seq - 1];
+        assert.ok(event.raw.includes("```json"));
+        assert.equal(event.text, fence(JSON.stringify(event.normalized)));
+      }
+    }
+  }
+});
+
+test("EVL-01 B1 omission corrections require evidence and never create fields or change substantive labels", () => {
+  const facts = [{ key: "project" }];
+  const marks = Object.fromEntries(dimensions.map(k => [k, "pass"]));
+  const candidate = { supplied: facts, available: facts, tests: {}, faults: [] };
+  const data = { first: candidate, second: { ...candidate, available: [] }, facts };
+  const item = label => ({ marks, facts: { project: label }, invented: [], unsupported: [] });
+  const vote = { winner: "second", first: item("unavailable"), second: item("unavailable"), reason: "test" };
+  assert.deepEqual(normalizeVerdict(vote, data), [
+    { position: "first", key: "project", from: "unavailable", to: "missing" },
+  ]);
+  assert.equal(vote.second.facts.project, "unavailable");
+  for (const label of ["missing", "correct", "unsupported", "incorrect", "irrelevant"]) {
+    vote.second = item(label);
+    assert.deepEqual(normalizeVerdict(vote, data), []);
+    assert.equal(vote.second.facts.project, label);
+  }
+  for (const invalid of [{}, { project: "unknown" }, { project: "missing", extra: "missing" }]) {
+    vote.second.facts = invalid;
+    assert.throws(() => normalizeVerdict(vote, data), /schema_validation/);
+  }
+});
+
+test("EVL-01 B1 malformed JSON and schema retry only the failed order with a common attempt budget and cost", async () => {
+  const run = await simulate({ rows: oneCase, change(ctx, original) {
+    if (ctx.job === "judge" && ctx.label === "AC" && ctx.attempt < 3) {
+      return editReply(ctx, original, () => ctx.attempt === 1 ? fence("{") : '{"winner":"tie"}');
+    }
+  } });
+  const votes = run.attempts.filter(e => e.job === "judge");
+  const tries = votes.filter(e => e.label === "AC");
+  assert.equal(votes.length, 8);
+  assert.deepEqual(tries.map(e => e.attempt), [1, 2, 3]);
+  assert.deepEqual(tries.map(e => e.retryReason?.code), [undefined, "invalid_json", "schema_validation"]);
+  assert.deepEqual(tries.map(e => e.retryMs), [1000, 2000, undefined]);
+  for (const event of tries) {
+    assert.deepEqual(event.request, tries[0].request);
+    assert.ok(event.usage.input && event.usage.output && event.estimatedUsd > 0 && event.reservedUsd);
+  }
+  assert.equal(run.summary.retryUsage.calls, 2);
+  assert.equal(run.summary.retryUsage.usageEstimateUsd, tries[1].estimatedUsd + tries[2].estimatedUsd);
+  assert.equal(run.summary.cohorts.all.completedRate, 1);
+  assert.equal(run.summary.cohorts.all.evaluatorFailures.count, 0);
+});
+
+test("EVL-01 B1 exhaustion preserves completed comparisons, rejects nested or partial fences and reports selector failures", async () => {
+  const saved = [];
+  const run = await simulate({ rows: oneCase, append: (name, value) => saved.push([name, value]), change(ctx, original) {
+    if (ctx.job === "judge" && ctx.label === "AC") return editReply(ctx, original, text =>
+      [fence(fence(text)), "note\n" + fence(text), fence(text) + "\n" + fence(text)][ctx.attempt - 1]);
+  } });
+  const { CB, BA, CA } = run.results[0].comparisons;
+  assert.equal(CB.outcome, "tie");
+  assert.equal(BA.outcome, "tie");
+  assert.equal(CA.outcome, "failure");
+  assert.equal(run.summary.usage.retries, 2);
+  assert.equal(run.summary.cohorts.all.evaluatorFailures.rate, 1);
+  assert.equal(run.summary.failures[0].code, "invalid_json");
+  assert.deepEqual(saved.filter(([name]) => name === "comparisons").map(([, r]) => r.pair), ["CB", "BA", "CA"]);
+  assert.ok(saved.findIndex(([name]) => name === "comparisons") < saved.findIndex(([, r]) => r.label === "AC"));
+  const selector = await simulate({ rows: [cases.find(c => !c.tags.includes("already-good"))], change(ctx, original) {
+    if (ctx.job === "questions") return editReply(ctx, original, () => '{"keys":["fiction"]}');
+  } });
+  assert.equal(selector.summary.byJob.questions.calls, 3);
+  assert.equal(selector.summary.cohorts.all.evaluatorFailures.rate, 1);
+  assert.equal(selector.summary.cohorts.all.providerOrProductFailures.rate, 0);
+});
+
+test("EVL-01 B1 budget stops before malformed reply retry, preserving the results already paid for", async () => {
+  const change = (ctx, original) => {
+    if (ctx.job === "judge" && ctx.label === "AC") return editReply(ctx, original, () => "{");
+    if (ctx.job === "forge") {
+      // Settle the full Forge reservation so the binding constraint is the later retry.
+      const body = JSON.parse(original(ctx).raw);
+      body.usage.prompt_tokens = Buffer.byteLength(JSON.stringify(ctx.body)) + 1024;
+      body.usage.completion_tokens = ctx.role.maxTokens;
+      return { status: 200, raw: JSON.stringify(body) };
+    }
+  };
+  const reference = await simulate({ rows: oneCase, change });
+  const retry = reference.attempts.find(e => e.retryReason);
+  const cap = reference.attempts[retry.seq - 2].heldUsd + retry.reservedUsd - 0.000001;
+  let sent = 0;
+  const run = await simulate({ rows: oneCase, config: { ...dry, limitUsd: cap }, change(ctx, original) {
+    sent++;
+    return change(ctx, original);
+  } });
+  assert.equal(run.stopped, "limit_reached");
+  assert.equal(sent, retry.seq - 1);
+  assert.equal(run.attempts.at(-1).retryReason.code, "invalid_json");
+  assert.equal(run.attempts.at(-1).reservedUsd, undefined);
+  assert.ok(run.summary.heldUsd <= cap);
+  assert.equal(run.summary.cohorts.all.comparisons.CB.covered, 1);
+  assert.equal(run.summary.cohorts.all.comparisons.BA.covered, 1);
+  assert.equal(run.summary.cohorts.all.comparisons.CA.covered, 0);
+});
+
+test("EVL-01 B1 persistent audit, pair judge or rejected Forge stops after three blocked primary cases", async () => {
+  for (const job of ["audit", "judge", "forge"]) {
+    const run = await simulate({ change(ctx, original) {
+      if (ctx.job !== job) return;
+      if (job === "forge") return { status: 400, raw: "{}" };
+      return editReply(ctx, original, () => "{}");
+    } });
+    assert.equal(run.stopped, job === "forge" ? "persistent_provider_request_rejected" : "persistent_evaluator_failure");
+    assert.equal(run.results.filter(r => r.stage === "not_started").length, 33);
+    assert.equal(run.summary.cohorts.all.comparisons.CB.failures, 36);
+    assert.equal(run.summary.byJob[job].calls, { audit: 9, judge: 27, forge: 3 }[job]);
+  }
+});
+
+test("EVL-01 stubbed transport checks provider credentials, retry delay, and archive-only redaction", async t => {
+  const credentials = { openai: "synthetic-openai-canary", anthropic: "synthetic-judge-canary" };
+  const config = { ...dry, dryRun: false, limitUsd: 2 };
+  const events = [];
+  const sample = "cookie = getCookie() and password: example123";
+  const wait = async ms => events.push(ms);
+  const append = () => {};
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const body = JSON.parse(init.body);
+    const anthropic = body.model === dry.roles.judge.model;
+    assert.equal(init.redirect, "error");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.headers.Authorization, anthropic ? undefined : "Bearer " + credentials.openai);
+    assert.equal(init.headers["x-api-key"], anthropic ? credentials.anthropic : undefined);
+    assert.equal(new URL(url).hostname, anthropic ? "api.anthropic.com" : "api.openai.com");
+    assert.doesNotMatch(init.body, /synthetic-/);
+    events.push(anthropic ? "audit" : "answer");
+    if (anthropic) {
+      assert.equal(body.messages[0].content, sample + " [redacted]");
+      return new Response(JSON.stringify({ model: body.model, stop_reason: "end_turn",
+        content: [{ type: "text", text: events.length === 2 ? "{" : "{}" }] }));
+    }
+    return new Response(JSON.stringify({ model: body.model,
+      choices: [{ finish_reason: "stop", message: { content: sample + " " + credentials.openai } }] }));
+  });
+  assert.throws(() => createClient({ config, append, credentials: {} }));
+  const client = createClient({ config, append, credentials, wait });
+  const answer = await client.call({ job: "answer", user: "task" });
+  assert.equal(answer, sample + " [redacted]");
+  await client.call({ job: "audit", system: "test", user: answer }, () => {});
+  assert.deepEqual(events, ["answer", "audit", 1000, "audit"]);
+  assert.doesNotMatch(JSON.stringify(client.attempts), /synthetic-/);
+  const dir = mkdtempSync(join(tmpdir(), "promptsmith-eval-"));
+  try {
+    const output = archive(dir, { ...config, runId: "test" }, Object.values(credentials));
+    output.write("sample", { attempts: client.attempts });
+    assert.doesNotMatch(readFileSync(join(dir, "test", "sample.json"), "utf8"), /example123|getCookie|synthetic-/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

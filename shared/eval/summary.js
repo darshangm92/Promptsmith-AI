@@ -62,6 +62,7 @@ function cohort(rows, attempts) {
     total: rows.length, incomplete, completedRate: (rows.length - incomplete.length) / rows.length,
     providerFailures: rate(e => e.kind === "provider"), productFailures: rate(e => e.kind === "product"),
     providerOrProductFailures: rate(e => ["provider", "product"].includes(e.kind)),
+    evaluatorFailures: rate(e => ["validation", "judge"].includes(e.kind)),
     judgeFailures: rate(e => /^(judge|audit|yaml)/.test(e.stage) && e.kind !== "product"),
     identicalBaselines: rows.filter(r => r.identicalBaselines).map(r => r.id),
     comparisons: Object.fromEntries(pairs.map(pair => [pair, comparison(rows, pair, attempts)])),
@@ -132,8 +133,13 @@ export function summarize({ controls, stopped, results }, client) {
     failures: results.flatMap(r => r.failures.map(error => ({ id: r.id, ...error }))),
     injection: results.filter(r => r.injection).map(r => ({ id: r.id, ...r.injection, failures: r.failures })),
     diagnostics: diagnostics(results),
+    formatViolations: attempts.filter(e => e.formatViolations).map(({ seq, id, job, label, formatViolations }) =>
+      ({ seq, id, job, label, violations: formatViolations })),
+    labelCorrections: attempts.flatMap(({ seq, id, job, label, corrections = [] }) =>
+      corrections.map(change => ({ seq, id, job, label, ...change }))),
     attemptsWithErrors: attempts.filter(e => e.error).map(e => ({ seq: e.seq, id: e.id, job: e.job, ...e.error, retry: e.retry })),
     usage: usageSummary(attempts), heldUsd: client.heldUsd,
+    retryUsage: usageSummary(attempts.filter(e => e.attempt > 1)),
     byJob: Object.fromEntries([...new Set(attempts.map(a => a.job))].map(job =>
       [job, usageSummary(attempts.filter(a => a.job === job))])),
   };

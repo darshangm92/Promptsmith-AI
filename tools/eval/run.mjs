@@ -43,8 +43,11 @@ export function archive(parent, config, secrets) {
   mkdirSync(path, { mode: 0o700 });
   const streams = new Set();
   const stamp = { runId: config.runId, data: config.data };
-  const encode = (value, spaces) => JSON.stringify(value, (_key, v) =>
-    typeof v === "string" ? scrub(v, secrets) : v, spaces) + "\n";
+  const encode = (value, spaces) => {
+    const encoded = JSON.stringify(value, (_key, v) => typeof v === "string" ? scrub(v, secrets) : v, spaces);
+    // EVL-01: cover echoes in property names as well as values.
+    return secrets.reduce((s, key) => s.replaceAll(key, "[redacted]"), encoded) + "\n";
+  };
   const write = (file, obj) => writeFileSync(join(path, file + ".json"), encode({ ...stamp, ...obj }, 2),
     { flag: "wx", mode: 0o600 });
   const append = (file, record) => {

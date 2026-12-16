@@ -8,13 +8,13 @@ import { runOptimize } from "../../background/optimize.js";
 import { ADAPTERS } from "../../background/llm/callModel.js";
 import { redact } from "../../background/llm/http.js";
 import { EvalFailure, verifyForge } from "../../shared/eval/protocol.js";
+import { normalizeAnswer } from "../../shared/eval/validation.js";
 import { budget } from "../../shared/eval/cost.js";
 
 const transient = new Set(["availability", "timeout", "rate_limit"]);
 const failure = code => new EvalFailure("provider", code);
 
-// EVL-01: archive request bodies only. Scrub echoed credentials even in error
-// bodies, JSON strings and generated text before retaining or forwarding them.
+// EVL-01: archive-only heuristics. Do not edit ordinary code or prose in flight.
 export function scrub(text, secrets = []) {
   return redact(text, secrets)
     .replace(/(?:authorization|x-api-key|x-goog-api-key|api[_-]?key|access[_-]?token|password|cookie)\\?["']?\s*[:=]\s*\\?["']?(?:bearer\s+|basic\s+)?[^\s"'\\,}]+/gi, "[redacted]")
@@ -65,8 +65,16 @@ function inspectForge(raw) {
   }
 }
 
-function parseJson(text) {
-  try { return JSON.parse(text); } catch { throw new EvalFailure("validation", "invalid_json"); }
+// EVL-01 B1: one complete block only. No extraction, JSON repair or defaults.
+function structuredReply(text, event, validate) {
+  const { normalized, fenced } = normalizeAnswer(text);
+  if (fenced) event.formatViolations = ["outer_fence"];
+  let value;
+  try { value = JSON.parse(fenced ? normalized : text); }
+  catch { throw new EvalFailure("validation", "invalid_json"); }
+  const corrections = validate(value);
+  if (corrections?.length) event.corrections = corrections;
+  return value;
 }
 
 // EVL-01: use the same provider adapters for the other jobs, with no optional
@@ -79,13 +87,16 @@ function build(role, job, system, user) {
   return req.body;
 }
 
-export function createClient({ config, append, mock, credentials }) {
+export function createClient({ config, append, mock, credentials, wait = delay }) {
   const { roles, dryRun, limitUsd, maxRetries } = config;
   const ledger = budget(limitUsd);
   const attempts = [];
   const secrets = Object.values(credentials);
   const network = dryRun ? null : globalThis.fetch;
-  if (!dryRun && (!limitUsd || mock)) throw new Error("Live configuration required");
+  if (!dryRun && (!limitUsd || mock || Object.values(roles).some(r => !credentials[r.provider]))) {
+    throw new Error("Live configuration required");
+  }
+  const removeSecrets = text => secrets.reduce((s, key) => s.replaceAll(key, "[redacted]"), text);
   let stop = null;
 
   async function transmit(body, context, attempt, role) {
@@ -109,7 +120,9 @@ export function createClient({ config, append, mock, credentials }) {
     event.request = body;
     // Bound by serialized UTF-8 bytes plus framing allowance. Reject large inputs
     // rather than entering a different price tier or truncating the prompt.
-    const bound = Buffer.byteLength(JSON.stringify(body)) + 1024;
+    const serialized = JSON.stringify(body);
+    if (secrets.some(key => serialized.includes(key))) throw new EvalFailure("runner", "credential_in_request");
+    const bound = Buffer.byteLength(serialized) + 1024;
     if (bound > 95000) throw failure("request_capacity");
     const ticket = ledger.reserve(role, bound);
     if (!ticket) throw new EvalFailure("budget", "limit_reached");
@@ -123,10 +136,10 @@ export function createClient({ config, append, mock, credentials }) {
       throw failure(["AbortError", "TimeoutError"].includes(err.name) ? "timeout" : "availability");
     }
     event.status = result.status;
-    event.raw = scrub(result.raw, secrets);
-    const wait = Number.isFinite(Number(result.retryAfter)) ? Number(result.retryAfter) * 1000 :
+    event.raw = removeSecrets(result.raw);
+    const retryAfter = Number.isFinite(Number(result.retryAfter)) ? Number(result.retryAfter) * 1000 :
       Date.parse(result.retryAfter) - Date.now();
-    if (Number.isFinite(wait) && wait > 0) event.retryAfterMs = wait;
+    if (Number.isFinite(retryAfter) && retryAfter > 0) event.retryAfterMs = retryAfter;
     let data;
     try { data = JSON.parse(event.raw); } catch { /* Keep a malformed transport response verbatim. */ }
     event.usage = readUsage(data, role.provider);
@@ -166,9 +179,12 @@ export function createClient({ config, append, mock, credentials }) {
     }
     const parsed = ADAPTERS[getProvider(role.provider).kind].parse(data);
     if (typeof parsed.text !== "string" || !parsed.text.trim()) throw failure("empty_response");
-    event.text = parsed.text;
-    if (job === "forge") return new Response(event.raw, { status: 200 });
-    return parsed.text;
+    event.text = removeSecrets(parsed.text);
+    if (job === "forge") {
+      data.choices[0].message.content = event.text;
+      return new Response(JSON.stringify(data), { status: 200 });
+    }
+    return event.text;
   }
 
   // EVL-01: only replace the two globals while the shipping job is running.
@@ -218,20 +234,25 @@ export function createClient({ config, append, mock, credentials }) {
     for (let attempt = 1; ; attempt++) {
       const start = performance.now();
       const event = { seq: attempts.length + 1, id, job, label, attempt, usage: null, reportedUsd: null, estimatedUsd: null };
+      if (attempt > 1) event.retryReason = attempts.at(-1).error;
       let retry = false;
       try {
         if (job === "forge") return await forge(context, event, role);
         const body = build(role, job, context.system, context.user);
         const text = await post(body, context, event, role);
-        const value = job === "answer" ? text : parseJson(text);
+        const value = job === "answer" ? text : structuredReply(text, event, validate);
         event.normalized = value;
-        validate?.(value);
         return value;
       } catch (err) {
         const error = err instanceof EvalFailure ? err : new EvalFailure("runner", "unexpected_error");
         event.error = { kind: error.kind, code: error.code };
-        retry = error.kind === "provider" && transient.has(error.code) && attempt <= maxRetries &&
-          (event.retryAfterMs ?? 0) <= 30000;
+        // EVL-01 B1: share the two retries across transport and malformed
+        // evaluator replies. Never resample an answer or a valid judgment.
+        const malformed = !["forge", "answer"].includes(job) &&
+          (error.kind === "validation" || (error.kind === "provider" &&
+            ["invalid_json", "schema_validation", "empty_response"].includes(error.code)));
+        retry = (malformed || (error.kind === "provider" && transient.has(error.code))) &&
+          attempt <= maxRetries && (event.retryAfterMs ?? 0) <= 30000;
         if (["budget", "runner"].includes(error.kind) ||
             (!dryRun && ["authentication", "quota", "model_mismatch", "model_unavailable"].includes(error.code))) stop = error;
         if (!retry) throw error;
@@ -243,7 +264,7 @@ export function createClient({ config, append, mock, credentials }) {
         attempts.push(event);
         append("attempts", event);
       }
-      if (!dryRun) await delay(event.retryMs);
+      if (!dryRun) await wait(event.retryMs);
     }
   }
   return { call, attempts, get stop() { return stop; }, get heldUsd() { return ledger.heldUsd; } };

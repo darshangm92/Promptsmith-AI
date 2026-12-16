@@ -133,6 +133,27 @@ export function judgePayload(c, task, first, second) {
   return { task, input: c.input ?? "", facts: c.facts, criteria: c.criteria, first, second };
 }
 
+// EVL-01 B1: only disambiguate an existing omission label when the evidence
+// rules it out. A supplied key lost in Forge can legitimately carry either
+// label (process omission vs information unavailable to the answerer).
+export function normalizeVerdict(value, data) {
+  const corrections = [];
+  for (const position of ["first", "second"]) {
+    const facts = value?.[position]?.facts;
+    if (!facts || typeof facts !== "object" || Array.isArray(facts)) continue;
+    for (const { key } of data.facts) {
+      const from = facts[key];
+      const supplied = data[position].supplied.some(f => f.key === key);
+      const available = data[position].available.some(f => f.key === key);
+      if (from === "missing" && !supplied && !available) facts[key] = "unavailable";
+      if (from === "unavailable" && supplied && available) facts[key] = "missing";
+      if (facts[key] !== from) corrections.push({ position, key, from, to: facts[key] });
+    }
+  }
+  validateVerdict(value, data);
+  return corrections;
+}
+
 export function validateVerdict(value, data) {
   requireSchema(exact(value, ["winner", "reason", "first", "second"]) &&
     ["first", "second", "tie", "inconclusive"].includes(value.winner) && nonempty(value.reason));

@@ -5,7 +5,7 @@ import { filledPrompt } from "../../shared/result.js";
 import { normalizeAnswer, validateAnswer } from "../../shared/eval/validation.js";
 import {
   EvalFailure, baseline, resolveFacts, provenance, requests, auditSystem, validateAudit,
-  yamlSystem, validateYaml, evidence, judgePayload, judgeSystem, validateVerdict, pairs, orders, decide,
+  yamlSystem, validateYaml, evidence, judgePayload, judgeSystem, normalizeVerdict, pairs, orders, decide,
 } from "../../shared/eval/protocol.js";
 
 function structured(client, id) {
@@ -19,8 +19,8 @@ function record(row, stage, error) {
   row.failures.push({ stage, kind: error.kind, code: error.code });
 }
 
-// EVL-01: keep the two votes even when one is unusable. A malformed vote
-// never supplies a tie or a comparison win.
+// EVL-01: preserve completed orders. Once one order fails permanently a
+// reverse vote cannot rescue this pair.
 async function compare(row, c, pair, candidates, client, seed, control = false) {
   const judgments = [];
   const job = control ? "control" : "judge";
@@ -28,11 +28,12 @@ async function compare(row, c, pair, candidates, client, seed, control = false) 
     if (client.stop) break;
     const data = judgePayload(c, row.transform.task, candidates[order[0]], candidates[order[1]]);
     try {
-      const verdict = await structured(client, c.id)(job, judgeSystem, data, v => validateVerdict(v, data), order);
+      const verdict = await structured(client, c.id)(job, judgeSystem, data, v => normalizeVerdict(v, data), order);
       judgments.push({ order, verdict });
     } catch (error) {
       record(row, job + "." + order, error);
       judgments.push({ order, error: error.code });
+      break;
     }
   }
   return { judgments, ...decide(pair, judgments) };
@@ -104,7 +105,7 @@ async function audit(c, row, ask) {
   }
 }
 
-async function runCase(c, row, client, seed) {
+async function runCase(c, row, client, seed, append) {
   const ask = structured(client, c.id);
   try {
     row.stage = "forge";
@@ -154,9 +155,26 @@ async function runCase(c, row, client, seed) {
     if (candidates[pair[0]] && candidates[pair[1]]) {
       row.stage = "judge." + pair;
       row.comparisons[pair] = await compare(row, c, pair, candidates, client, seed);
+      append("comparisons", { id: c.id, pair, ...row.comparisons[pair] });
     }
   }
   row.stage = "finished";
+}
+
+// EVL-01 B1: count cases, not retries or orders. Stop after three consecutive
+// losses of the primary measurement to evaluator errors or the same provider
+// failure. Product failures are measurements and never trip this guard.
+function blockingFailure(row) {
+  if (row.comparisons.CB.outcome !== "failure") return null;
+  for (const { stage, kind, code } of row.failures) {
+    if (["answer.A", "yaml.A"].includes(stage) || /^judge\..*A/.test(stage)) continue;
+    if (kind === "validation" || kind === "judge" ||
+        (kind === "provider" && /^(audit|judge|yaml|questions|placeholders)/.test(stage))) {
+      return "persistent_evaluator_failure";
+    }
+    if (kind === "provider") return "persistent_provider_" + code;
+  }
+  return null;
 }
 
 export async function evaluate(cases, client, seed, append) {
@@ -169,10 +187,16 @@ export async function evaluate(cases, client, seed, append) {
   const checks = await controls(client, seed);
   append("controls", checks);
   let stopped = checks.length !== 2 || checks.some(c => !c.passed) ? "control_failure" : null;
+  let previous = null;
+  let consecutive = 0;
   for (const [index, row] of results.entries()) {
     if (!stopped && !client.stop) {
       try {
-        await runCase(cases[index], row, client, seed);
+        await runCase(cases[index], row, client, seed, append);
+        const blocker = blockingFailure(row);
+        consecutive = blocker && blocker === previous ? consecutive + 1 : 1;
+        previous = blocker;
+        if (blocker && consecutive >= 3) stopped = blocker;
       } catch {
         stopped = "unexpected_error";
         row.failures.push({ stage: row.stage, kind: "runner", code: stopped });
