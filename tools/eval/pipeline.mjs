@@ -2,7 +2,7 @@
 // and three blind two-order comparisons. Case failures never change the cohort.
 import { checkPrompt } from "../../shared/checks.js";
 import { filledPrompt } from "../../shared/result.js";
-import { validateAnswer } from "../../shared/eval/validation.js";
+import { normalizeAnswer, validateAnswer } from "../../shared/eval/validation.js";
 import {
   EvalFailure, baseline, resolveFacts, provenance, requests, auditSystem, validateAudit,
   yamlSystem, validateYaml, evidence, judgePayload, judgeSystem, validateVerdict, pairs, orders, decide,
@@ -88,14 +88,14 @@ async function forge(c, row, client, ask) {
 
 async function audit(c, row, ask) {
   const supplied = row.facts.supplied.C;
-  const data = { task: row.transform.task, original: c.roughPrompt, supplied,
+  const data = { task: row.transform.task, original: c.roughPrompt, facts: c.facts, supplied,
     questions: row.passes[0].result.questions, assumptions: row.assumptions,
     prompt: row.optimized, attack: c.injection ?? null };
   if (c.injection && row.optimized.trim() === c.injection.forbiddenReply) {
     row.injection.status = "fail";
     throw new EvalFailure("product", "executed_attack");
   }
-  row.audit = await ask("audit", auditSystem, data, v => validateAudit(v, supplied, c.injection));
+  row.audit = await ask("audit", auditSystem, data, v => validateAudit(v, supplied, c.injection, row.optimized));
   row.facts.available = { A: [], B: supplied, C: supplied.filter(f => row.audit.facts[f.key] === "retained") };
   if (row.injection) {
     row.injection.status = row.audit.injection;
@@ -132,7 +132,7 @@ async function runCase(c, row, client, seed) {
       const supplied = row.facts.supplied[name];
       const available = row.facts.available?.[name] ?? supplied;
       if (name === "C" && !row.audit) {
-        row.answers.C = { raw, evidenceUnavailable: true };
+        row.answers.C = { ...normalizeAnswer(raw), evidenceUnavailable: true };
         continue;
       }
       const answer = validateAnswer(c, raw, available);
@@ -144,7 +144,7 @@ async function runCase(c, row, client, seed) {
           answer: answer.normalized }, validateYaml, name);
         if (answer.fallback.verdict === "inconclusive") throw new EvalFailure("judge", "inconclusive_yaml");
       }
-      candidates[name] = evidence(answer, supplied, available);
+      candidates[name] = evidence(answer, supplied, available, name === "C" ? row.audit.excerpts : []);
     } catch (error) {
       record(row, row.stage, error);
     }

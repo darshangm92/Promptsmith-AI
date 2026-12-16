@@ -139,6 +139,15 @@ test("EVL-01 faults preserve all 36 cases, failed usage, omissions, graph referr
   assert.equal(diagnostics.optimizer.incorrect[0].key, "feature");
   assert.deepEqual(diagnostics.optimizer.invented, [{ id: "qa-reproduce", claim: "Mock invention" }]);
   assert.deepEqual(diagnostics.optimizer.unsupported, [{ id: "qa-reproduce", claim: "Mock assumption" }]);
+  const audit = attempts.find(a => a.id === "qa-reproduce" && a.job === "audit");
+  assert.deepEqual(JSON.parse(audit.request.messages[0].content).facts, cases.find(c => c.id === audit.id).facts);
+  const comparison = attempts.find(a => a.id === audit.id && a.label === "CB");
+  const { first, second } = JSON.parse(comparison.request.messages[0].content);
+  assert.deepEqual(first.supplied, second.supplied);
+  assert.deepEqual(first.available, []);
+  assert.deepEqual(first.otherContext, ["wrong feature", "Mock build 791"]);
+  assert.deepEqual(second.otherContext, []);
+  assert.ok(diagnostics.heuristicAdditions.some(f => f.id === audit.id && f.text === "791"));
   assert.equal(diagnostics.deterministicFailures[0].id, "pm-status-bot");
   assert.equal(diagnostics.formatFaults.find(f => f.id === "pm-prioritize").faults[0], "outer_fence");
   assert.equal(diagnostics.referrals.find(r => r.name === "C").decision.verdict, "inconclusive");
@@ -160,6 +169,42 @@ test("EVL-01 faults preserve all 36 cases, failed usage, omissions, graph referr
   assert.ok(events("availability").every(e => e.usage.input > 0 && e.estimatedUsd > 0 && e.raw));
   assert.equal(summary.usage.missingUsageAttempts.length, 3);
   assert.equal(summary.usage.retries, 5);
+});
+
+test("EVL-01 a fabricated audit excerpt cannot inform the pair judge or remove the unaffected pair", async () => {
+  const run = await simulate({ rows: cases.slice(0, 1), change(context, original) {
+    if (context.job !== "audit") return;
+    const body = JSON.parse(original(context).raw);
+    const audit = JSON.parse(body.content[0].text);
+    audit.excerpts = ["fabricated evidence"];
+    body.content[0].text = JSON.stringify(audit);
+    return { status: 200, raw: JSON.stringify(body) };
+  } });
+  const row = run.results[0];
+  assert.equal(row.failures[0].code, "schema_validation");
+  assert.equal(row.comparisons.CB.outcome, "failure");
+  assert.equal(row.comparisons.BA.outcome, "tie");
+  assert.ok(row.answers.C.evidenceUnavailable && row.answers.C.normalized);
+  assert.equal(run.summary.byJob.judge.calls, 2);
+});
+
+test("EVL-01 preserves shipping JSON repair and refuses oversized inputs before spending", async () => {
+  const run = await simulate({ rows: cases.slice(0, 1), change(context, original) {
+    if (context.job !== "forge") return;
+    const body = JSON.parse(original(context).raw);
+    body.choices[0].message.content = '{"status":"optimized","optimizedPrompt":"task",}';
+    return { status: 200, raw: JSON.stringify(body) };
+  } });
+  assert.equal(run.results[0].optimized, "task");
+  const recovered = run.attempts.find(a => a.job === "forge");
+  assert.ok(recovered.text.endsWith(",}"));
+  assert.equal(recovered.normalized.optimizedPrompt, "task");
+  let calls = 0;
+  const client = createClient({ config: dry, append: () => {}, credentials: {}, mock() { calls++; } });
+  await assert.rejects(client.call({ job: "answer", user: "x".repeat(96000) }), /request_capacity/);
+  assert.equal(calls, 0);
+  assert.equal(client.heldUsd, 0);
+  assert.equal(client.attempts[0].request.messages[0].content.length, 96000);
 });
 
 test("EVL-01 fail both-order controls closed, including a position-biased fake tie", async () => {

@@ -124,8 +124,9 @@ export function createClient({ config, append, mock, credentials }) {
     }
     event.status = result.status;
     event.raw = scrub(result.raw, secrets);
-    const wait = Number(result.retryAfter);
-    if (Number.isFinite(wait) && wait > 0) event.retryAfterMs = wait * 1000;
+    const wait = Number.isFinite(Number(result.retryAfter)) ? Number(result.retryAfter) * 1000 :
+      Date.parse(result.retryAfter) - Date.now();
+    if (Number.isFinite(wait) && wait > 0) event.retryAfterMs = wait;
     let data;
     try { data = JSON.parse(event.raw); } catch { /* Keep a malformed transport response verbatim. */ }
     event.usage = readUsage(data, role.provider);
@@ -148,7 +149,8 @@ export function createClient({ config, append, mock, credentials }) {
     if (data === undefined) throw failure("invalid_json");
     if (!data || typeof data !== "object") throw failure("schema_validation");
     if (data.model && data.model !== role.model) throw failure("model_mismatch");
-    if (data.content?.some?.(block => block.type === "fallback") || data.usage?.iterations?.some?.(i => i.type === "fallback_message")) {
+    if ((Array.isArray(data.content) && data.content.some(block => block?.type === "fallback")) ||
+        (Array.isArray(data.usage?.iterations) && data.usage.iterations.some(i => i?.type === "fallback_message"))) {
       throw failure("model_mismatch");
     }
     if (event.usage?.input > 0) ticket.settle(event.usage);
@@ -157,6 +159,11 @@ export function createClient({ config, append, mock, credentials }) {
     if (["refusal", "content_filter"].includes(finish) || data.choices?.[0]?.message?.refusal) throw failure("refusal");
     if (["length", "max_tokens"].includes(finish)) throw failure("truncated");
     if (finish !== (role.provider === "openai" ? "stop" : "end_turn")) throw failure("schema_validation");
+    if (!data.model || (role.provider === "openai" ?
+        typeof data.choices[0].message?.content !== "string" :
+        !Array.isArray(data.content) || data.content.some(b => !b || (b.type === "text" && typeof b.text !== "string")))) {
+      throw failure("schema_validation");
+    }
     const parsed = ADAPTERS[getProvider(role.provider).kind].parse(data);
     if (typeof parsed.text !== "string" || !parsed.text.trim()) throw failure("empty_response");
     event.text = parsed.text;

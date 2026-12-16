@@ -61,6 +61,7 @@ function cohort(rows, attempts) {
   return {
     total: rows.length, incomplete, completedRate: (rows.length - incomplete.length) / rows.length,
     providerFailures: rate(e => e.kind === "provider"), productFailures: rate(e => e.kind === "product"),
+    providerOrProductFailures: rate(e => ["provider", "product"].includes(e.kind)),
     judgeFailures: rate(e => /^(judge|audit|yaml)/.test(e.stage) && e.kind !== "product"),
     identicalBaselines: rows.filter(r => r.identicalBaselines).map(r => r.id),
     comparisons: Object.fromEntries(pairs.map(pair => [pair, comparison(rows, pair, attempts)])),

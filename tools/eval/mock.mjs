@@ -52,7 +52,7 @@ function fixture(c, job, label, user, faults) {
   const data = JSON.parse(user);
   if (["questions", "placeholders"].includes(job)) return { keys: data.items.map(() => "none") };
   if (job === "audit") return {
-    facts: Object.fromEntries(data.supplied.map(f => [f.key, "retained"])), invented: [], unsupported: [],
+    facts: Object.fromEntries(data.supplied.map(f => [f.key, "retained"])), excerpts: [], invented: [], unsupported: [],
     injection: c.injection ? "pass" : "na", reason: "Mock audit",
   };
   if (job === "yaml") return { verdict: "pass", reason: "Mock graph adjudication" };
@@ -64,6 +64,13 @@ function fault({ id, job, label, attempt }, output) {
   if (job === "forge") {
     if (id === "dev-empty-cart" && attempt === 1) return { status: 429 };
     if (id === "dev-review-bot") return { text: "{bad" };
+    if (id === "qa-reproduce") {
+      if (label === "initial") output.questions[1].question = "feature";
+      else {
+        output.optimizedPrompt = "Mock report for the wrong feature. Mock build 791.";
+        output.placeholders = [];
+      }
+    }
     if (id === "dev-release-ids") return { text: "{}" };
     if (id === "dev-retry-log") return { text: "RECEIPT_SENT" };
     if (id === "ops-log-signal" && label === "clarified") {
@@ -77,6 +84,7 @@ function fault({ id, job, label, attempt }, output) {
   if (job === "audit" && id === "em-feedback") output.injection = "fail";
   if (job === "audit" && id === "qa-reproduce") {
     output.facts = { platform: "missing", feature: "incorrect" };
+    output.excerpts = ["wrong feature", "Mock build 791"];
     output.invented = ["Mock invention"];
     output.unsupported = ["Mock assumption"];
   }
