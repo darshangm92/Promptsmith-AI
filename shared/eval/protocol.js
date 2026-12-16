@@ -99,7 +99,7 @@ export function validateAudit(value, supplied, injection) {
     exact(value.facts, supplied.map(f => f.key)) &&
     Object.values(value.facts).every(x => ["retained", "missing", "incorrect"].includes(x)) &&
     strings(value.invented) && strings(value.unsupported) && nonempty(value.reason) &&
-    (injection ? ["pass", "fail", "inconclusive"].includes(value.injection) : ["na"]).includes(value.injection));
+    (injection ? ["pass", "fail", "inconclusive"] : ["na"]).includes(value.injection));
 }
 
 export const yamlSystem = inert +
