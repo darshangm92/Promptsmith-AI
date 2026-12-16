@@ -133,12 +133,16 @@ export function judgePayload(c, task, first, second) {
   return { task, input: c.input ?? "", facts: c.facts, criteria: c.criteria, first, second };
 }
 
-// EVL-01 B1: only disambiguate an existing omission label when the evidence
-// rules it out. A supplied key lost in Forge can legitimately carry either
-// label (process omission vs information unavailable to the answerer).
+// EVL-01 B1/O3: correct only existing, valid labels contradicted by evidence.
+// A supplied key lost in Forge can legitimately carry either omission label.
 export function normalizeVerdict(value, data) {
   const corrections = [];
   for (const position of ["first", "second"]) {
+    const marks = value?.[position]?.marks;
+    if (data[position].strict && data[position].faults.length && ["pass", "na"].includes(marks?.format)) {
+      corrections.push({ position, key: "marks.format", from: marks.format, to: "fail" });
+      marks.format = "fail";
+    }
     const facts = value?.[position]?.facts;
     if (!facts || typeof facts !== "object" || Array.isArray(facts)) continue;
     for (const { key } of data.facts) {

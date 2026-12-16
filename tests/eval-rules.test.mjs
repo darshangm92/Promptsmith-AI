@@ -142,7 +142,7 @@ test("EVL-01 forecasts all roles, retries and controls with independent provider
   assert.throws(() => configuration("auto"));
 });
 
-test("EVL-01 balanced planning separates typical output, provider subtotals, both retry allowances and worst reservations", () => {
+test("EVL-01 O8 balanced planning separates typical output, provider subtotals, both retry allowances and worst reservations", () => {
   const roles = configuration("balanced");
   const { scenarios: { expected, upper }, stress, proposedLimitUsd, largestReservationUsd } = estimate(roles);
   assert.equal(expected.rows.forge.output, 54 * 1800);
@@ -150,25 +150,29 @@ test("EVL-01 balanced planning separates typical output, provider subtotals, bot
   assert.equal(expected.rows.retry.calls, 27);
   assert.equal(expected.calls, 507);
   assert.equal(expected.usd.toFixed(6), "6.458865");
+  assert.equal(expected.providers.openai.usd.toFixed(6), "2.755825");
+  assert.equal(expected.providers.anthropic.usd.toFixed(6), "3.703040");
   assert.equal(upper.usd.toFixed(6), "21.413600");
   assert.equal(upper.providers.openai.usd.toFixed(6), "8.921600");
   assert.equal(upper.providers.anthropic.usd.toFixed(6), "12.492000");
   assert.equal(stress.calls, 511 * 3);
+  assert.equal(stress.usd.toFixed(6), "506.555592");
   assert.equal(largestReservationUsd, (95000 * 2.5 + roles.forge.maxTokens * 10) / 1e6);
   assert.ok(proposedLimitUsd >= upper.usd + largestReservationUsd);
   assert.equal(proposedLimitUsd, 25);
 });
 
-test("EVL-01 reserves the full response before each attempt and retains charges for missing usage", () => {
+test("EVL-01 O8 reserves the full response before each attempt and retains charges for missing usage", () => {
   const role = configuration("balanced").judge;
-  const ledger = budget(0.05);
+  assert.equal(budget(0.161999).reserve(role, 1000), null);
+  const ledger = budget(0.164);
   const first = ledger.reserve(role, 1000);
-  assert.equal(first.maximumUsd, 0.04296);
+  assert.equal(first.maximumUsd, 0.162);
   assert.equal(ledger.reserve(role, 1000), null);
   first.settle({ input: 500, output: 100 });
   assert.equal(ledger.heldUsd, 0.002);
   ledger.reserve(role, 1000).settle(null);
-  assert.equal(ledger.heldUsd, 0.04496);
+  assert.equal(ledger.heldUsd, 0.164);
   assert.equal(ledger.reserve(role, 1000), null);
   for (const cap of [0, NaN, Infinity, -1]) assert.throws(() => budget(cap));
 });

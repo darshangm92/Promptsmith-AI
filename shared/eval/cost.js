@@ -20,12 +20,14 @@ const profiles = {
   quality: [sol, "claude-opus-5-5"],
 };
 
-// EVL-01: only allow reviewed models and fixed settings.
+// EVL-01 O8: answers and judge jobs share an output cap, independent of
+// production Forge, fact matching and the typical usage estimates below.
 export function configuration(profile) {
   if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown profile");
   const [main, judge] = profiles[profile];
   if (!isOpenAIReasoning(main)) throw new Error("Unverified Forge model");
   const effort = profile === "quality" ? "high" : "medium";
+  const evaluationMaxTokens = 16000;
   function role(model, maxTokens, reasoningEffort) {
     if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || !(maxTokens <= outputCapacity.get(model))) {
       throw new Error("Unsupported output limit");
@@ -37,9 +39,9 @@ export function configuration(profile) {
   }
   return {
     forge: role(main, DEFAULT_SETTINGS.advanced.reasoningMaxTokens, effort), questions: role(luna, 1024, "low"),
-    placeholders: role(luna, 1024, "low"), answer: role(main, 4096, effort),
-    audit: role(judge, 4096, effort), judge: role(judge, 4096, effort),
-    control: role(judge, 4096, effort), yaml: role(judge, 4096, effort),
+    placeholders: role(luna, 1024, "low"), answer: role(main, evaluationMaxTokens, effort),
+    audit: role(judge, evaluationMaxTokens, effort), judge: role(judge, evaluationMaxTokens, effort),
+    control: role(judge, evaluationMaxTokens, effort), yaml: role(judge, evaluationMaxTokens, effort),
   };
 }
 

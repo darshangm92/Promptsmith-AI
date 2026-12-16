@@ -55,6 +55,10 @@ test("EVL-01 two reproducible offline runs use production Auto, both orders, ind
   assert.equal(summary.byJob.audit.calls, 36);
   assert.equal(summary.byJob.forge.calls, 66);
   assert.equal(summary.byJob.yaml.calls, 2);
+  for (const [pair, wins] of [["CB", 0], ["BA", 30], ["CA", 30]]) {
+    const stats = summary.cohorts.all.comparisons[pair];
+    assert.deepEqual([stats.covered, stats.wins, stats.losses, stats.ties], [36, wins, 0, 36 - wins]);
+  }
   assert.equal(summary.cohorts.all.identicalBaselines.length, 6);
   assert.deepEqual(run.controls.map(c => c.winners), [["tie", "tie"], ["X", "X"]]);
   assert.equal(summary.injection.filter(i => i.status === "pass").length, 6);
@@ -236,14 +240,14 @@ test("EVL-01 fail both-order controls closed, including a position-biased fake t
 
 test("EVL-01 budget refuses even a retry before transport and lists every blocked case", async () => {
   let calls = 0;
-  const run = await simulate({ config: { ...dry, limitUsd: 0.06 }, change() {
+  const run = await simulate({ config: { ...dry, limitUsd: 0.20 }, change() {
     calls++;
     return { status: 503, raw: "{}" };
   } });
   assert.equal(calls, 1);
   assert.equal(run.summary.stopped, "limit_reached");
   assert.equal(run.summary.usage.calls, 1);
-  assert.ok(run.summary.heldUsd > 0 && run.summary.heldUsd <= 0.06);
+  assert.ok(run.summary.heldUsd >= 0.16 && run.summary.heldUsd <= 0.20);
   assert.equal(run.summary.cohorts.all.incomplete.length, 36);
 });
 
@@ -276,9 +280,17 @@ test("EVL-01 O7 validates the strict verdict schema separately from mandatory co
   assert.doesNotThrow(() => validateVerdict(vote, data));
   data.first = { ...candidate, strict: true, faults: ["outer_fence"] };
   assert.throws(() => validateVerdict(vote, data), /schema_validation/);
+  for (const format of [undefined, "unknown"]) {
+    const marks = { ...assessment.marks, format };
+    if (format === undefined) delete marks.format;
+    assert.throws(() => normalizeVerdict({ ...vote, first: { ...assessment, marks } }, data), /schema_validation/);
+  }
   assert.doesNotThrow(() => validateVerdict({ ...vote, first: {
     ...assessment, marks: { ...assessment.marks, format: "fail" },
   } }, data));
+  data.first.strict = false;
+  assert.deepEqual(normalizeVerdict(vote, data), []);
+  assert.equal(vote.first.marks.format, "pass");
 });
 
 test("EVL-01 archives are exclusive and even failed attempts keep credentials and headers out of every file", async () => {
@@ -311,6 +323,15 @@ test("EVL-01 Wilson 95 percent includes chance for sparse decisions and handles 
   assert.ok(wilson(0, 10)[1] < 0.5);
 });
 
+test("EVL-01 decided pairs remain inconclusive when the Wilson interval includes 50 percent", async () => {
+  const { summary } = await simulate({ rows: cases.slice(0, 3) });
+  const { decided, wins, interval95, conclusion } = summary.cohorts.all.comparisons.BA;
+  assert.equal(decided, 2);
+  assert.equal(wins, 2);
+  assert.ok(interval95[0] < 0.5 && interval95[1] > 0.5);
+  assert.equal(conclusion, "inconclusive");
+});
+
 // EVL-01 B1: inject only the requested model text into a canned envelope.
 function editReply(context, original, edit) {
   const data = JSON.parse(original(context).raw);
@@ -321,6 +342,35 @@ function editReply(context, original, edit) {
 
 const fence = text => "```json\n" + text + "\n```";
 const oneCase = cases.slice(0, 1);
+
+test("EVL-01 O3 logs strict format corrections in both orders without changing votes or retrying", async () => {
+  const rows = cases.filter(c => c.checks.jsonEquals);
+  const wrapped = (ctx, original) => ctx.job === "answer" && ctx.label === "C" ?
+    editReply(ctx, original, fence) : undefined;
+  const reference = await simulate({ rows, change: wrapped });
+  const run = await simulate({ rows, change(ctx, original) {
+    if (ctx.job !== "judge" || !ctx.label.includes("C")) return wrapped(ctx, original);
+    return editReply(ctx, original, text => {
+      const vote = JSON.parse(text);
+      if (ctx.label[0] === "C") vote.first.marks.format = "pass";
+      else vote.second.marks.format = "na";
+      return JSON.stringify(vote);
+    });
+  } });
+  assert.equal(run.summary.cohorts.all.completedRate, 1);
+  assert.equal(run.summary.usage.retries, 0);
+  assert.equal(run.summary.labelCorrections.length, 4 * rows.length);
+  for (const { seq, label, position, key, from, to } of run.summary.labelCorrections) {
+    const attempt = run.attempts[seq - 1];
+    assert.equal(position, label[0] === "C" ? "first" : "second");
+    assert.equal(key, "marks.format");
+    assert.equal(from, position === "first" ? "pass" : "na");
+    assert.equal(JSON.parse(JSON.parse(attempt.raw).content[0].text)[position].marks.format, from);
+    assert.equal(to, "fail");
+    assert.equal(attempt.normalized[position].marks.format, to);
+  }
+  assert.deepEqual(run.results, reference.results);
+});
 
 test("EVL-01 B1 one enclosing fence or impossible omission label preserves all 108 comparisons independently", async () => {
   const clean = await simulate();
@@ -470,6 +520,38 @@ test("EVL-01 B1 persistent audit, pair judge or rejected Forge stops after three
   }
 });
 
+test("EVL-01 O8 truncated A cannot mask the three consecutive matching B failures that stop CB", async () => {
+  const run = await simulate({ rows: cases.slice(0, 5), change(ctx, original) {
+    if (ctx.job !== "answer" || ctx.label === "C") return;
+    if (ctx.label === "B" && ctx.id === cases[0].id) return { status: 400, raw: "{}" };
+    const data = JSON.parse(original(ctx).raw);
+    data.choices[0].finish_reason = "length";
+    data.usage.completion_tokens = 16000;
+    return { status: 200, raw: JSON.stringify(data) };
+  } });
+  assert.equal(run.stopped, "persistent_provider_truncated");
+  assert.equal(run.summary.byJob.answer.calls, 12);
+  assert.equal(run.summary.usage.retries, 0);
+  assert.equal(run.summary.failures.filter(e => e.code === "truncated").length, 7);
+  assert.deepEqual(run.results.filter(r => r.stage === "not_started").map(r => r.id), [cases[4].id]);
+});
+
+test("EVL-01 O8 a truncated judge reply is charged once and excludes only its pair", async () => {
+  const run = await simulate({ rows: oneCase, change(ctx, original) {
+    if (ctx.job !== "judge" || ctx.label !== "AC") return;
+    const data = JSON.parse(original(ctx).raw);
+    data.stop_reason = "max_tokens";
+    data.usage.output_tokens = 16000;
+    return { status: 200, raw: JSON.stringify(data) };
+  } });
+  const vote = run.attempts.find(e => e.label === "AC");
+  assert.deepEqual(vote.error, { kind: "provider", code: "truncated" });
+  assert.equal(vote.estimatedUsd, (vote.usage.input * 2 + 16000 * 10) / 1e6);
+  assert.equal(run.summary.usage.retries, 0);
+  const { CB, BA, CA } = run.summary.cohorts.all.comparisons;
+  assert.deepEqual([CB.covered, BA.covered, CA.covered], [1, 1, 0]);
+});
+
 test("EVL-01 stubbed transport checks provider credentials, retry delay, and archive-only redaction", async t => {
   const credentials = { openai: "synthetic-openai-canary", anthropic: "synthetic-judge-canary" };
   const config = { ...dry, dryRun: false, limitUsd: 2 };
@@ -585,7 +667,7 @@ test("EVL-01 all reviewed Forge profiles send production reasoning capacity and 
   }
 });
 
-test("EVL-01 every operation reserves its maximum before transport, including controls, clarification and YAML", async () => {
+test("EVL-01 O8 every balanced operation reserves its maximum before transport, including controls, clarification and YAML", async () => {
   const rows = [cases.find(c => c.id === "ops-pipeline")];
   const events = [];
   const run = await simulate({ rows, append(name, data) {
@@ -595,13 +677,21 @@ test("EVL-01 every operation reserves its maximum before transport, including co
   assert.equal(events.length, 2 * run.attempts.length);
   for (const [i, event] of run.attempts.entries()) {
     const role = dry.roles[event.job];
+    const selector = ["questions", "placeholders"].includes(event.job);
+    const maximum = selector ? 1024 : event.job === "forge" ? 24000 : 16000;
+    assert.equal(event.request.max_completion_tokens ?? event.request.max_tokens, maximum);
+    assert.equal(event.request.reasoning_effort ?? event.request.output_config?.effort, selector ? "low" : "medium");
+    assert.equal(event.request.model, selector ? "gpt-6-luna" :
+      ["forge", "answer"].includes(event.job) ? "gpt-6.1-sol" : "claude-sonnet-5-5");
     const bound = Buffer.byteLength(JSON.stringify(event.request)) + 1024;
-    assert.equal(event.reservedUsd, (bound * role.inputCeiling + role.maxTokens * role.output) / 1e6);
+    assert.equal(event.reservedUsd, (bound * role.inputCeiling + maximum * role.output) / 1e6);
     assert.deepEqual(events.slice(i * 2, i * 2 + 2), [["reserve", event.job, event.label], ["send", event.job, event.label]]);
   }
   for (const job of Object.keys(dry.roles)) {
     let sent = false;
-    const client = createClient({ config: { ...dry, limitUsd: 0.000001 }, credentials: {},
+    // The former 4,096-token jobs could start with six cents. O8 must block them.
+    const limitUsd = ["answer", "audit", "judge", "control", "yaml"].includes(job) ? 0.06 : 0.000001;
+    const client = createClient({ config: { ...dry, limitUsd }, credentials: {},
       append() {}, mock() { sent = true; } });
     const payload = { mode: "AUTO", requestType: "Auto-detect", roughPrompt: rows[0].roughPrompt, targetAI: rows[0].target };
     await assert.rejects(client.call({ job, user: "data", payload }), /limit_reached/);
@@ -626,7 +716,7 @@ test("EVL-01 B1 conflicting duplicate keys fail closed even when JSON.parse woul
 });
 
 test("EVL-01 malformed provider usage retains the entire reservation before retry", async () => {
-  const run = await simulate({ config: { ...dry, limitUsd: 0.06 }, change() {
+  const run = await simulate({ config: { ...dry, limitUsd: 0.20 }, change() {
     return { status: 503, raw: '{"usage":{"input_tokens":null,"output_tokens":0}}' };
   } });
   assert.equal(run.stopped, "limit_reached");
