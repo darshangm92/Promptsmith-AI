@@ -138,6 +138,38 @@ test("CHK-01 prose abbreviations and slashes are distinct from paths and tool re
   assert.deepEqual(checkPrompt(e).findings.map((f) => f.text).sort(), ["/orders", "CI/CD", "a/b.js", "src/tests", "trace.log"]);
 });
 
+for (const [path, withPath, withoutPath] of [
+  ["src/billing", "Only change code under src/billing.", "Change only the billing code."],
+  ["infra/prod", "Deploy from infra/prod", "Deploy it."],
+  ["tests/unit", "Put the tests in tests/unit.", "Write login tests"],
+]) {
+  test(`CHK-01 detects both dropping and introducing the folder ${path}`, () => {
+    const start = withPath.indexOf(path);
+    assert.deepEqual(checkPrompt(entry(withPath, withoutPath)).findings,
+      [{ kind: "dropped", source: "original", text: path, start }]);
+    assert.deepEqual(checkPrompt(entry(withoutPath, withPath)).findings,
+      [{ kind: "added", text: path, start, declared: false }]);
+  });
+}
+
+test("CHK-01 folder roots and location cues survive formatting and distinguish a changed directory", () => {
+  assert.deepEqual(checkPrompt(entry("Review ./docs/setup and ./src/billing.", "Review `docs/setup` and **src/billing**.")).findings, []);
+  assert.deepEqual(checkPrompt(entry("Change code under services/orders.", "Scope: services/orders.")).findings, []);
+  assert.deepEqual(checkPrompt(entry("Scope: services/orders.", "Change code under services/orders.")).findings, []);
+  const e = entry("Copy files from services/orders to staging/export.",
+    "Copy files from `services/orders` to staging/import.");
+  assert.deepEqual(checkPrompt(e).findings.map((f) => [f.kind, f.text]),
+    [["added", "staging/import"], ["dropped", "staging/export"]]);
+});
+
+test("CHK-01 slash expressions stay quiet even beside location words and Markdown", () => {
+  for (const term of ["pass/fail", "and/or", "CI/CD", "Given/When/Then", "input/output", "client/server", "High/Medium/Low"]) {
+    const text = `## 1. Report\nExplain ${term}, e.g., show tests in \`${term}\` format.`;
+    assert.deepEqual(checkPrompt(entry("Explain the options.", text)).findings, [], term);
+    assert.deepEqual(checkPrompt(entry(text, "Explain the options.")).findings, [], term);
+  }
+});
+
 test("CHK-01 language and platform names tolerate casing across all sources and inherited fills", () => {
   const parent = entry("Write javascript tests", "Use JavaScript with [TOOL]", {
     extra: "typescript", answers: [{ question: "Where?", answer: "github" }],

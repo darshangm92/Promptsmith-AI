@@ -67,11 +67,15 @@ const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,1
 const DEADLINE_RE = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|tonight)\b/gi;
 const APPROVAL_RE = /\b(?:(?!(?:require[sd]?|need[sd]?|get|obtain|without|before|after) )[a-z]+[ -])?approval\b/gi;
 
-// CHK-01: a file extension, explicit path syntax or a filesystem operation
-// distinguishes relative paths from prose such as pass/fail or Given/When/Then.
+// CHK-01: bare folders need a recognizable root or filesystem context.
+// A preposition alone is weak evidence ("in pass/fail format").
 function looksLikePath(value, before) {
-  return /[.\\@\d_-]/.test(value) || value.startsWith("/") ||
-    /\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+[`'"]?$/i.test(before);
+  if (/[.\\@\d_-]/.test(value) || value.startsWith("/") || value.endsWith("/")) return true;
+  if (/^(?:src|tests?|docs|infra|lib|packages|scripts|config)\//.test(value)) return true;
+  if (/\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+[`'"]?$/i.test(before)) return true;
+  if (/^(?:and\/or|pass\/fail|input\/output|client\/server|given\/when\/then|high\/medium\/low)$/i.test(value)) return false;
+  return /\b(?:in|under|from|to|into) +[`'"]?$/i.test(before) &&
+    /\b(?:files?|folders?|directories|directory|code|tests?|changes?|deploy|copy|move|save|put|write|install|build)\b[^.;!?\n]*$/i.test(before);
 }
 
 // CHK-01: look for a list of examples of wording. Do not ignore whole voice
@@ -107,6 +111,7 @@ function amount(value, after) {
 /** CHK-01: index whole facts before their parts, retaining the first displayed position. */
 function indexFacts(text) {
   const facts = new Map();
+  const slashTerms = new Set();
   const versionNumbers = new Set();
   const products = new Set();
   const numberOnly = /^v?(\d+(?:\.\d+)*)$/i.exec(text.trim())?.[1];
@@ -122,7 +127,14 @@ function indexFacts(text) {
       const end = start + value.length;
       const before = plain.slice(Math.max(0, start - 240), start);
       const after = plain.slice(end, end + 60);
-      if (re === PATH_RE && (!looksLikePath(value, before) || /^ci\/cd$/i.test(value))) continue;
+      if (re === PATH_RE) {
+        if (/^ci\/cd$/i.test(value)) continue; // TECH_RE checks explicit requirements.
+        if (!looksLikePath(value, before)) {
+          // The other side may give the same literal a filesystem context.
+          slashTerms.add(value);
+          continue;
+        }
+      }
       if (re === IDENTIFIER_RE && /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(value) && after.startsWith(".")) continue;
       if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value) || wordingExample(before.slice(0, -1)))) continue;
       let key = value;
@@ -157,12 +169,12 @@ function indexFacts(text) {
     }
     if (spans.length) remaining = mask(remaining, spans);
   }
-  return { facts, plain, products, versionNumbers, numberOnly };
+  return { facts, plain, slashTerms, products, versionNumbers, numberOnly };
 }
 
 // A name may gain or lose quotation marks in a faithful rewrite.
 function contains(index, key, fact, namedRuntime = false) {
-  if (index.facts.has(key)) return true;
+  if (index.facts.has(key) || index.slashTerms.has(key)) return true;
   if (fact.tech && index.products.has(key)) return true;
   // A version may be supplied separately, e.g. "18" in a fill or an answer.
   // Do not equate two different named runtimes just because both use 18.
