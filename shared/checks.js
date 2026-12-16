@@ -110,17 +110,19 @@ function wordingExample(value, before, after) {
 
   const negative = /\b(?:never|do not|don['’]t|avoid)\b[^.;!?\n]*$/i.test(lead);
   if (negative && WRITING_POSITION.test(lead)) return true;
-  if (!/\b(?:(?:never|do not|don['’]t) (?:write|say|use|include)|avoid(?: using| writing| saying)?|omit|skip)$/i.test(lead)) return false;
+  if (!/\b(?:(?:never|do not|don['’]t) (?:write|say|use|include)|avoid(?: using| writing| saying)?|omit|skip|no)$/i.test(lead)) return false;
   // A quoted modifier or argument ("unsafe" mode, "root" for the account)
   // is still part of the task. Accept a list separator or a clause boundary.
   if (/^["'”’] in (?:the |your )?(?:email|reply|response|text|writing)\b/i.test(after)) return true;
   if (/^["'”’][ \t]+(?!and\b|or\b|but\b)\w/i.test(after)) return false;
+  if (value.includes(" ")) return true;
+  const inList = /["'”’][, \t]*(?:and |or )?$/i.test(prefix) || /^["'”’][, \t]*(?:and |or )?["'“‘]/i.test(after);
   if (/^(?:moreover|furthermore|however|therefore|additionally)$/i.test(value)) return true;
-  if (/^\p{Lu}\p{Ll}+$/u.test(value)) return false;
-  // "Do not use" alone is ambiguous. Look for a speech verb, a phrase,
-  // a list of words, or an explicit voice label before treating it as style.
-  return value.includes(" ") || /\b(?:write|say|writing|saying)$|\b(?:voice|style|tone):/i.test(lead) ||
-    /["'”’][, \t]*(?:and |or )?$/i.test(prefix) || /^["'”’][, \t]*(?:and |or )?["'“‘]/i.test(after);
+  if (/^\p{Lu}/u.test(value)) return inList && /ly$/.test(value);
+  // Use LYRA's single-word examples only to disambiguate a bare ban.
+  // Elsewhere the same words can be commands, names or user requirements.
+  return inList || /\b(?:write|say|writing|saying)$|\b(?:voice|style|tone):[^.;!?\n]*$/i.test(lead) ||
+    /^(?:delve|leverage|robust|seamless|landscape|unlock)$/.test(value);
 }
 
 // CHK-01: distinguish examples and generic terminology from stack choices.

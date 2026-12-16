@@ -213,6 +213,19 @@ test("CHK-01 voice examples cannot turn nearby technologies or assertions into e
     ["GitHub", "Redis", "The report was approved", "prod"]);
 });
 
+test("CHK-01 abbreviated bans apply to wording only in their own clause", () => {
+  const e = entry("Draft the update.", [
+    'Avoid "delve". Do not use "seamless".',
+    'No "As an AI" or "I hope this helps".',
+    'Skip "Secondly" and "Finally".',
+  ].join("\n"));
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += '\nUse "delve" as the command. Name the release "seamless". Avoid contacting "Finally".';
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text), ["delve", "seamless", "Finally"]);
+  for (const f of findings) assert.equal(f.start, filledPrompt(e).lastIndexOf(f.text));
+});
+
 test("CHK-01 XML structure and numbered Markdown headings leave real values selectable", () => {
   const e = entry("Review my code", [
     "<output_format><reviewSteps>", "## 1. Context", "**2. Task**", "Step 3: Review",
