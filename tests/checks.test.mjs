@@ -131,6 +131,23 @@ test("CHK-01 XML attributes keep task values separate from formatting and step o
   for (const f of findings) assert.equal(filledPrompt(e).slice(f.start, f.start + f.text.length), f.text);
 });
 
+test("CHK-01 references to XML sections require a matching tag and a structural use", () => {
+  const e = entry("Review my code", [
+    "Put findings in the output_format section. Use the `reviewSteps` block.",
+    "<reviewSteps>Review my code.</reviewSteps><output_format>Markdown</output_format>",
+    "List suggestions within output_format.",
+  ].join("\n"));
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += "\nSee the missing_section tag. Set output_format to JSON. Call reviewSteps().";
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text), ["missing_section", "output_format", "reviewSteps"]);
+  for (const f of findings) assert.equal(f.start, filledPrompt(e).lastIndexOf(f.text));
+  assert.deepEqual(checkPrompt(entry("Review my code", "Use the output_format section.")).findings.map((f) => f.text),
+    ["output_format"]);
+  const mixed = '<output_format/> Put it in "output_format". Address it to "Blue Oak". Save in output_format.ts.';
+  assert.deepEqual(checkPrompt(entry("Review my code", mixed)).findings.map((f) => f.text), ["output_format.ts", "Blue Oak"]);
+});
+
 test("CHK-01 prose abbreviations and slashes are distinct from paths and tool requirements", () => {
   const e = entry("Write login tests", "For DevOps teams use pass/fail and/or Given/When/Then, e.g., in CI/CD reports (i.e. automation).");
   assert.deepEqual(checkPrompt(e).findings, []);
@@ -186,6 +203,16 @@ test("CHK-01 language and platform names tolerate casing across all sources and 
   assert.deepEqual(checkPrompt(entry("Use TypeScript and GitHub.", "Use typescript and github.")).findings, []);
   assert.deepEqual(checkPrompt(entry("Use saveDraft in Cart.js", "Use savedraft in cart.js")).findings
     .filter((f) => f.kind === "dropped").map((f) => f.text), ["saveDraft", "Cart.js"]);
+});
+
+test("CHK-01 lowercase product names support mixed capitals without crediting unrelated code or substrings", () => {
+  const e = entry("Explain graphql for a linkedin post.", "Explain GraphQL for a LinkedIn post using OpenSearch.",
+    { extra: "Use opensearch." });
+  assert.deepEqual(checkPrompt(e).findings, []);
+  const changed = entry("Use mygraphql, linkedin.js, savedraft and postmessage().",
+    "Use GraphQL, LinkedIn, saveDraft and PostMessage().");
+  assert.deepEqual(checkPrompt(changed).findings.filter((f) => f.kind === "added").map((f) => f.text),
+    ["GraphQL", "LinkedIn", "saveDraft", "PostMessage"]);
 });
 
 test("CHK-01 examples do not prescribe a stack, actual technologies and business constraints still warn", () => {

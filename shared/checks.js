@@ -37,8 +37,10 @@ function mask(text, spans) {
 // names, retaining values unless they describe formatting or list position.
 function withoutStructure(text) {
   const blank = (s) => " ".repeat(s.length);
+  const tags = new Set();
   return text
-    .replace(/<\/?[a-zA-Z_][\w:.-]*(?:\s[^<>]*)?\/?>/g, (tag) => {
+    .replace(/<\/?([a-zA-Z_][\w:.-]*)(?:\s[^<>]*)?\/?>/g, (tag, name) => {
+      if (!tag.startsWith("</")) tags.add(name);
       const content = tag.slice(0, -1)
         .replace(/^<\/?[\w:.-]+|\/$/g, blank)
         .replace(/\b(?:step[_-]?number|index|position)\s*=\s*["']\d+["']/gi, blank)
@@ -46,6 +48,11 @@ function withoutStructure(text) {
         .replace(/(?<=\s)[\w:.-]+\s*=/g, blank);
       return content + "\n";
     })
+    // A reference can precede the tag. Keep other uses of the same identifier.
+    .replace(/(?<![\w:.-])[a-z_][\w:.-]*\b(?=[`'"”’]?[ \t]+(?:section|tag|block|element)\b)/gi,
+      (name) => tags.has(name) ? blank(name) : name)
+    .replace(/(\b(?:in|inside|within|under) (?:the )?[`'"“‘]?)([a-z_][\w:.-]*\b)(?=[`'"”’]?(?:[.,:;!?](?=\s|$)|[ \t]*$))/gim,
+      (ref, prefix, name) => tags.has(name) ? prefix + blank(name) : ref)
     .replace(/^[ \t>]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*{1,2}|__)?(?:step[ \t]+\d+(?:[:.)]|[ \t]+-)|\d+[.)]|\(\d+\))(?=\s|\*|_|$)/gim, blank)
     .replace(/^[ \t]*#{1,6}[ \t]+\d+(?:\.\d+)+\.?(?=[ \t]+[A-Z])/gm, blank);
 }
@@ -168,18 +175,23 @@ function indexFacts(text) {
         key = value.toLowerCase();
       }
       const runtime = version ? product(match[1]) : null;
-      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, runtime, numberOnly, tech: re === TECH_RE });
+      // CHK-01: allow a lowercase spelling of a product like GraphQL, never
+      // a case change to a function call, camelCase identifier, file or path.
+      const productName = re === IDENTIFIER_RE && /^[A-Z][a-z]+[A-Z][a-zA-Z]*$/.test(value) && !after.startsWith("(");
+      if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, runtime, numberOnly, tech: re === TECH_RE, productName });
       spans.push({ start, end });
     }
     if (spans.length) remaining = mask(remaining, spans);
   }
-  return { facts, plain, slashTerms, products, versionNumbers, numberOnly };
+  const lowercaseWords = new Set(remaining.match(/(?<![\w/])[a-z]+(?![\w/])/g));
+  return { facts, plain, slashTerms, products, lowercaseWords, versionNumbers, numberOnly };
 }
 
 // A name may gain or lose quotation marks in a faithful rewrite.
 function contains(index, key, fact, namedRuntime = false) {
   if (index.facts.has(key) || index.slashTerms.has(key)) return true;
   if (fact.tech && index.products.has(key)) return true;
+  if (fact.productName && index.lowercaseWords.has(key.toLowerCase())) return true;
   // A version may be supplied separately, e.g. "18" in a fill or an answer.
   // Do not equate two different named runtimes just because both use 18.
   if (fact.version && namedRuntime && index.numberOnly === fact.version) return true;
