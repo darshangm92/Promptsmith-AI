@@ -211,6 +211,26 @@ test("CHK-01 a voice example cannot supply a command, but a user's ban supplies 
   }
 });
 
+for (const cue of ["Do not mention", "Must not contain", "Exclude", "Without",
+  "Stop using", "Steer clear of", "Banned words:", "Forbidden terms:"]) {
+  test(`CHK-01 user prohibition immediately after ${cue} survives a rewrite`, () => {
+    const original = `${cue} "salary" and "home address".`;
+    assert.deepEqual(checkPrompt(entry(original, 'Do not include "salary" or "home address".')).findings, []);
+    assert.deepEqual(checkPrompt(entry(original, "Write the reply.")).findings.map(f => [f.kind, f.text]),
+      [["dropped", "salary"], ["dropped", "home address"]]);
+  });
+}
+
+test("CHK-01 user-only cues preserve single bans without hiding names or new generated bans", () => {
+  assert.deepEqual(checkPrompt(entry('Do not mention "pricing".', 'Do not include "pricing" in the reply.')).findings, []);
+  const lost = checkPrompt(entry('Do not mention contacting "unlock".', 'Avoid words like "unlock".'));
+  assert.deepEqual(lost.findings.map(f => [f.kind, f.text]), [["dropped", "unlock"]]);
+  for (const extra of ["Never write `refund approved`.", 'Steer clear of "refund approved".']) {
+    const { findings } = checkPrompt(entry("Draft a reply.", extra));
+    assert.deepEqual(findings, [{ kind: "added", text: "refund approved", start: extra.indexOf("refund approved"), declared: false }]);
+  }
+});
+
 const quotedBan = 'Do not use "var" or "any".';
 const codeBan = "Do not use `var` or `any`.";
 for (const [original, rewrite] of [

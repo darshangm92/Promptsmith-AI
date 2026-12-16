@@ -195,6 +195,7 @@ function indexFacts(text, userInput = false) {
       const lead = quoted && quoteLead(before);
       const wording = quoted && (userInput || !before.endsWith("`")) && wordingExample(value, before, after, lead);
       const userBan = userInput && quoted && (wording || DIRECT_BAN.test(lead) ||
+        /\b(?:do not mention|must not contain|exclude|without|stop using|steer clear of|banned words|forbidden terms)$/i.test(lead) ||
         /\b(?:do not|never|don['’]t) call$/i.test(lead) || /^["'`”’] must not\b/i.test(after));
       if (wording) {
         key = "wording:" + value;
