@@ -377,6 +377,17 @@ test("CHK-01 a numeric fill inherits a hyphenated duration only from the supplie
     [["added", undefined], ["dropped", "filled value"]]);
 });
 
+test("CHK-01 short duration units keep their meaning after a hyphen", () => {
+  for (const [limit, duration] of [
+    ["30-min", "30 minutes"], ["2-sec", "2s"], ["5-ms", "5 milliseconds"],
+    ["1-hr", "1 hour"], ["5-d", "5 days"], ["5-s", "5 seconds"],
+  ]) {
+    assert.deepEqual(checkPrompt(entry(`Allow a ${limit} window.`, `Allow ${duration}.`)).findings, [], limit);
+  }
+  assert.deepEqual(checkPrompt(entry("Use a 5-ms delay.", "Use a 5-s delay.")).findings.map((f) => f.kind),
+    ["added", "dropped"]);
+});
+
 test("CHK-01 a separate scalar fill can acquire its unit, but changing a supplied deadline still warns", () => {
   const e = entry("Wait [TIME] seconds.", "Wait [TIME] seconds.");
   e.filled = { "[TIME]": "2" };

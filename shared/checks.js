@@ -67,9 +67,9 @@ const TECH_RE = new RegExp("\\b(?:" + STACK + "|CI/CD|DevOps|Go)\\b", "gi");
 const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
 const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|min\b|h\b|d\b|[KMG]i?B\b)|k\b|\b)/gi;
 // CHK-01: keep the unit in the comparison key for both "2 seconds" and "2-second".
-const DURATION = String.raw`(?:[ \t]+|[-\u2010\u2011])(milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b`;
+const DURATION = String.raw`(?:[ \t]+|[-\u2010\u2011])(milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|ms|s|secs?|mins?|h|hrs?|d)\b`;
 const UNIT_RE = new RegExp(String.raw`^(?:${DURATION}|[ \t]*(percent)\b)`, "i");
-const UNITS = { percent: "%", millisecond: "ms", second: "s", minute: "min", hour: "h", day: "d" };
+const UNITS = { percent: "%", millisecond: "ms", second: "s", sec: "s", minute: "min", hour: "h", hr: "h", day: "d" };
 const COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const COUNT_RE = new RegExp(String.raw`\b(?:${COUNTS.join("|")})\b` +
   String.raw`(?= (?:ideas?|items?|users?|requests?|retries|attempts?|scenarios?|words?|examples?)\b|${DURATION})`, "gi");
@@ -146,8 +146,11 @@ function amount(value, after) {
   let n = count < 0 ? value.replace(/^v/i, "").replace(/[, \t]/g, "") : String(count);
   if (/^\d+k$/i.test(n)) n = n.slice(0, -1) + "000";
   const match = UNIT_RE.exec(after);
-  const unit = match && (match[1] || match[2]).toLowerCase().replace(/s$/, "");
-  return unit ? n + (UNITS[unit] || unit) : n;
+  if (!match) return n;
+  const unit = (match[1] || match[2]).toLowerCase();
+  // The s in ms and s is part of the unit, not a plural ending.
+  const singular = unit.length > 2 ? unit.replace(/s$/, "") : unit;
+  return n + (UNITS[singular] || singular);
 }
 
 /** CHK-01: index whole facts before their parts, retaining the first displayed position. */
