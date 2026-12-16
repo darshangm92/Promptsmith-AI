@@ -6,6 +6,7 @@ import { validateAnswer, normalizeAnswer } from "../shared/eval/validation.js";
 import { resolveFacts, provenance, baseline, requests, orders, decide, verifyForge } from "../shared/eval/protocol.js";
 import { configuration, estimate, budget } from "../shared/eval/cost.js";
 import { normalizeResult } from "../shared/result.js";
+import { DEFAULT_SETTINGS } from "../shared/constants.js";
 
 const row = id => cases.find(c => c.id === id);
 const check = (id, text) => validateAnswer(row(id), text, []);
@@ -131,10 +132,31 @@ test("EVL-01 forecasts all roles, retries and controls with independent provider
     assert.notEqual(roles.answer.provider, roles.judge.provider);
     const { scenarios: { low, expected, upper }, proposedLimitUsd } = estimate(roles);
     assert.ok(low.usd < expected.usd && expected.usd < upper.usd && proposedLimitUsd > expected.usd);
-    assert.deepEqual(Object.values(upper.rows).map(r => r.calls), [72, 36, 36, 108, 36, 216, 4, 3, 107]);
+    assert.deepEqual(Object.values(upper.rows).map(r => r.calls), [72, 36, 36, 108, 36, 216, 4, 3, 107, 70]);
+    assert.equal(roles.forge.maxTokens, DEFAULT_SETTINGS.advanced.reasoningMaxTokens);
+    for (const role of Object.values(roles)) {
+      assert.equal(role.inputCeiling, role.input * (role.provider === "openai" ? 1.25 : 1));
+    }
     assert.equal(expected.rows.judge.usd, (2400 * roles.judge.input + 900 * roles.judge.output) * 216 / 1e6);
   }
   assert.throws(() => configuration("auto"));
+});
+
+test("EVL-01 balanced planning separates typical output, provider subtotals, both retry allowances and worst reservations", () => {
+  const roles = configuration("balanced");
+  const { scenarios: { expected, upper }, stress, proposedLimitUsd, largestReservationUsd } = estimate(roles);
+  assert.equal(expected.rows.forge.output, 54 * 1800);
+  assert.equal(expected.rows.malformedRetry.calls, 18);
+  assert.equal(expected.rows.retry.calls, 27);
+  assert.equal(expected.calls, 507);
+  assert.equal(expected.usd.toFixed(6), "6.458865");
+  assert.equal(upper.usd.toFixed(6), "21.413600");
+  assert.equal(upper.providers.openai.usd.toFixed(6), "8.921600");
+  assert.equal(upper.providers.anthropic.usd.toFixed(6), "12.492000");
+  assert.equal(stress.calls, 511 * 3);
+  assert.equal(largestReservationUsd, (95000 * 2.5 + roles.forge.maxTokens * 10) / 1e6);
+  assert.ok(proposedLimitUsd >= upper.usd + largestReservationUsd);
+  assert.equal(proposedLimitUsd, 25);
 });
 
 test("EVL-01 reserves the full response before each attempt and retains charges for missing usage", () => {

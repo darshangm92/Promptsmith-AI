@@ -1,9 +1,19 @@
 // EVL-01: standard global text pricing, USD. No tools, regional premium, batch,
 // extended cache lifetime or long-context tier. Never count a cache discount.
 import { priceFor } from "../pricing.js";
+import { DEFAULT_SETTINGS } from "../constants.js";
+import { isOpenAIReasoning } from "../providers.js";
+
+export const maxRetries = 2;
+export const maxInputBound = 95000;
+export const structuredJob = job => !["forge", "answer"].includes(job);
 
 const luna = "gpt-6-luna";
 const sol = "gpt-6.1-sol";
+// EVL-01: documented output capacities for these exact profiles. Check
+// compatibility up front. Never negotiate a smaller experimental budget.
+const outputCapacity = new Map([luna, sol, "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+  .map(model => [model, 128000]));
 const profiles = {
   efficient: [luna, "claude-haiku-5-5"],
   balanced: [sol, "claude-sonnet-5-5"],
@@ -14,15 +24,19 @@ const profiles = {
 export function configuration(profile) {
   if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown profile");
   const [main, judge] = profiles[profile];
+  if (!isOpenAIReasoning(main)) throw new Error("Unverified Forge model");
   const effort = profile === "quality" ? "high" : "medium";
   function role(model, maxTokens, reasoningEffort) {
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || !(maxTokens <= outputCapacity.get(model))) {
+      throw new Error("Unsupported output limit");
+    }
     const provider = model.startsWith("gpt-") ? "openai" : "anthropic";
     const { input, output } = priceFor(provider, model);
     return { provider, model, input, output, maxTokens, reasoningEffort, timeoutMs: 180000,
       inputCeiling: provider === "openai" ? input * 1.25 : input };
   }
   return {
-    forge: role(main, 8192, effort), questions: role(luna, 1024, "low"),
+    forge: role(main, DEFAULT_SETTINGS.advanced.reasoningMaxTokens, effort), questions: role(luna, 1024, "low"),
     placeholders: role(luna, 1024, "low"), answer: role(main, 4096, effort),
     audit: role(judge, 4096, effort), judge: role(judge, 4096, effort),
     control: role(judge, 4096, effort), yaml: role(judge, 4096, effort),
@@ -60,8 +74,8 @@ export function budget(limitUsd) {
   };
 }
 
-// EVL-01: three planning scenarios, not provider receipts. Include a separate
-// conditional graph adjudication and independent provenance/injection audit.
+// EVL-01: three usage scenarios. Count transport and malformed-reply allowances
+// separately. The actual retry limit is shared. Neither implies a cache hit.
 export function estimate(roles) {
   const jobs = [
     // job, low/expected/high calls, average input and output at each level
@@ -75,22 +89,40 @@ export function estimate(roles) {
     ["yaml", [0, 2, 3], [700, 1100, 3000], [150, 400, 1400]],
   ];
   const scenarios = {};
+  const totals = entries => {
+    const sum = key => entries.reduce((n, row) => n + row[key], 0);
+    return { calls: sum("calls"), input: sum("input"), output: sum("output"), usd: sum("usd") };
+  };
   for (const [i, level] of ["low", "expected", "upper"].entries()) {
     const rows = {};
-    const retry = { calls: 0, input: 0, output: 0, usd: 0 };
+    const transport = [];
+    const malformed = [];
+    const providers = { openai: [], anthropic: [] };
     for (const [job, counts, inputs, outputs] of jobs) {
       const calls = counts[i];
       const perCall = charge(roles[job], inputs[i], outputs[i]) / 1e9;
-      rows[job] = { calls, input: inputs[i] * calls, output: outputs[i] * calls, usd: perCall * calls };
+      const line = n => ({ calls: n, input: inputs[i] * n, output: outputs[i] * n, usd: perCall * n });
+      rows[job] = line(calls);
       const extra = Math.ceil(calls * [0, 0.05, 0.2][i]);
-      retry.calls += extra;
-      retry.input += inputs[i] * extra;
-      retry.output += outputs[i] * extra;
-      retry.usd += perCall * extra;
+      const recovery = structuredJob(job) ? extra : 0;
+      transport.push(line(extra));
+      malformed.push(line(recovery));
+      providers[roles[job].provider].push(line(calls + extra + recovery));
     }
-    rows.retry = retry;
-    const sum = key => Object.values(rows).reduce((n, row) => n + row[key], 0);
-    scenarios[level] = { rows, calls: sum("calls"), input: sum("input"), output: sum("output"), usd: sum("usd") };
+    rows.retry = totals(transport);
+    rows.malformedRetry = totals(malformed);
+    scenarios[level] = { rows, ...totals(Object.values(rows)),
+      providers: { openai: totals(providers.openai), anthropic: totals(providers.anthropic) } };
   }
-  return { scenarios, proposedLimitUsd: Math.ceil(scenarios.expected.usd * 1.6) };
+  // EVL-01: stress bound before a cap, assuming no reservation is released.
+  const stress = totals(jobs.map(([job, counts]) => {
+    const calls = counts[2] * (1 + maxRetries);
+    const role = roles[job];
+    return { calls, input: calls * maxInputBound, output: calls * role.maxTokens,
+      usd: calls * charge(role, maxInputBound, role.maxTokens) / 1e9 };
+  }));
+  const largestReservationUsd = Math.max(...Object.values(roles).map(role =>
+    charge(role, maxInputBound, role.maxTokens) / 1e9));
+  return { scenarios, stress, largestReservationUsd,
+    proposedLimitUsd: Math.ceil(scenarios.upper.usd * 1.1 + largestReservationUsd) };
 }

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { SYSTEM_PROMPT } from "../../background/prompts/lyra.js";
-import { configuration, estimate } from "../../shared/eval/cost.js";
+import { configuration, estimate, maxRetries } from "../../shared/eval/cost.js";
 import { summarize } from "../../shared/eval/summary.js";
 import { scoringPolicy } from "../../shared/eval/protocol.js";
 import { createClient, scrub } from "./client.mjs";
@@ -33,7 +33,7 @@ export function options(args) {
     throw new Error("Invalid evaluation arguments");
   }
   return { dryRun, faults: !!values.faults, profile, seed: Number(seed), limitUsd: dryRun ? null : Number(limit),
-    roles: configuration(profile), maxRetries: 2 };
+    roles: configuration(profile), maxRetries };
 }
 
 // EVL-01: an exclusive directory and exclusive files, with append-only journals
@@ -79,7 +79,9 @@ function printEstimate(estimate) {
     const format = row => [row.calls, row.input, row.output, row.usd.toFixed(6)].join(" / ");
     console.log(name, format(plan));
     for (const [job, row] of Object.entries(plan.rows)) console.log(" ", job, format(row));
+    for (const [provider, row] of Object.entries(plan.providers)) console.log("  subtotal", provider, format(row));
   }
+  console.log("All attempts at maximum capacity before a cap, USD", estimate.stress.usd.toFixed(6));
   console.log("Proposed maximum USD", estimate.proposedLimitUsd, "(requires owner approval)");
 }
 
@@ -92,7 +94,9 @@ function printSummary(summary) {
         "contrary votes", r.judgeDisagreements, "overrides", r.deterministicOverrides, "excluded", r.excluded.join(",") || "none");
     }
   }
-  console.log("Reported USD", summary.usage.actualUsd ?? "unavailable", "Held USD", summary.heldUsd.toFixed(6));
+  console.log("Usage estimate USD", summary.usage.usageEstimateUsd.toFixed(6),
+    "attempts missing usage", summary.usage.missingUsageAttempts.length,
+    "Reported USD", summary.usage.actualUsd ?? "unavailable", "Held USD", summary.heldUsd.toFixed(6));
   console.log("Score SHA-256", summary.scoreSha256);
 }
 

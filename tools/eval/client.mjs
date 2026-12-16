@@ -1,7 +1,7 @@
 // EVL-01: one serial evaluation process. Intercept the real Forge POST before
 // transport so a rejected parameter can never trigger a hidden settings change.
 import { setTimeout as delay } from "node:timers/promises";
-import { STORE } from "../../shared/constants.js";
+import { DEFAULT_SETTINGS, STORE } from "../../shared/constants.js";
 import { getProvider } from "../../shared/providers.js";
 import { parseModelJson } from "../../shared/result.js";
 import { runOptimize } from "../../background/optimize.js";
@@ -9,7 +9,7 @@ import { ADAPTERS } from "../../background/llm/callModel.js";
 import { redact } from "../../background/llm/http.js";
 import { EvalFailure, verifyForge } from "../../shared/eval/protocol.js";
 import { normalizeAnswer } from "../../shared/eval/validation.js";
-import { budget } from "../../shared/eval/cost.js";
+import { budget, maxInputBound, structuredJob } from "../../shared/eval/cost.js";
 
 const transient = new Set(["availability", "timeout", "rate_limit"]);
 const failure = code => new EvalFailure("provider", code);
@@ -46,7 +46,7 @@ function readUsage(data, provider) {
 function memoryChrome(role) {
   const entries = {
     [STORE.SETTINGS]: { provider: role.provider, model: role.model, reasoningEffort: role.reasoningEffort,
-      advanced: { maxTokens: role.maxTokens, reasoningMaxTokens: role.maxTokens, timeoutMs: role.timeoutMs } },
+      advanced: { ...DEFAULT_SETTINGS.advanced, timeoutMs: role.timeoutMs } },
     // Real credentials never enter the emulated extension or the replayable request.
     [STORE.KEYS]: { [role.provider]: "unused" },
   };
@@ -123,7 +123,7 @@ export function createClient({ config, append, mock, credentials, wait = delay }
     const serialized = JSON.stringify(body);
     if (secrets.some(key => serialized.includes(key))) throw new EvalFailure("runner", "credential_in_request");
     const bound = Buffer.byteLength(serialized) + 1024;
-    if (bound > 95000) throw failure("request_capacity");
+    if (bound > maxInputBound) throw failure("request_capacity");
     const ticket = ledger.reserve(role, bound);
     if (!ticket) throw new EvalFailure("budget", "limit_reached");
     event.reservedUsd = ticket.maximumUsd;
@@ -248,7 +248,7 @@ export function createClient({ config, append, mock, credentials, wait = delay }
         event.error = { kind: error.kind, code: error.code };
         // EVL-01 B1: share the two retries across transport and malformed
         // evaluator replies. Never resample an answer or a valid judgment.
-        const malformed = !["forge", "answer"].includes(job) &&
+        const malformed = structuredJob(job) &&
           (error.kind === "validation" || (error.kind === "provider" &&
             ["invalid_json", "schema_validation", "empty_response"].includes(error.code)));
         retry = (malformed || (error.kind === "provider" && transient.has(error.code))) &&

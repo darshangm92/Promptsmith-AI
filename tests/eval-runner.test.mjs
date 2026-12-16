@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../evals/cases.json" with { type: "json" };
 import { SYSTEM_PROMPT } from "../background/prompts/lyra.js";
+import { DEFAULT_SETTINGS } from "../shared/constants.js";
 import { archive, options } from "../tools/eval/run.mjs";
 import { createClient } from "../tools/eval/client.mjs";
 import { mockTransport } from "../tools/eval/mock.mjs";
@@ -66,6 +67,7 @@ test("EVL-01 two reproducible offline runs use production Auto, both orders, ind
     assert.ok(row.checks.complete);
     for (const { request } of forge) {
       assert.equal(request.messages[0].content, SYSTEM_PROMPT);
+      assert.equal(request.max_completion_tokens, DEFAULT_SETTINGS.advanced.reasoningMaxTokens);
       const text = request.messages[1].content;
       assert.ok(text.includes("Mode: not specified (auto-detect)"));
       assert.ok(text.includes("<<<\n" + c.roughPrompt + "\n>>>"));
@@ -557,5 +559,53 @@ test("EVL-01 O4 O7 preserves fallback decisions, validator errors and both failu
   for (const row of run.results) for (const pair of Object.values(row.comparisons)) {
     assert.equal(pair.outcome, "tie");
     assert.equal(pair.overrideReason, null);
+  }
+});
+
+test("EVL-01 all reviewed Forge profiles send production reasoning capacity and reject silent downshifts", async () => {
+  for (const profile of ["efficient", "balanced", "quality"]) {
+    const config = options(["--dry-run", "--profile", profile]);
+    const rows = [cases.find(c => !c.tags.includes("already-good"))];
+    const run = await simulate({ config, rows });
+    const forge = run.attempts.filter(e => e.job === "forge");
+    assert.deepEqual(forge.map(e => e.label), ["initial", "clarified"]);
+    for (const e of forge) {
+      assert.equal(e.request.max_completion_tokens, DEFAULT_SETTINGS.advanced.reasoningMaxTokens);
+      assert.equal(e.request.model, config.roles.forge.model);
+      assert.ok(e.reservedUsd >= config.roles.forge.output * DEFAULT_SETTINGS.advanced.reasoningMaxTokens / 1e6);
+    }
+    const rejected = await simulate({ config, rows, change: ctx => ctx.job === "forge" ?
+      { status: 400, raw: '{"error":{"message":"max_completion_tokens exceeds range"}}' } : undefined });
+    assert.equal(rejected.summary.byJob.forge.calls, 1);
+    assert.equal(rejected.summary.failures[0].code, "request_capacity");
+    config.roles.forge.maxTokens = 4096;
+    const drift = await simulate({ config, rows });
+    assert.equal(drift.stopped, "settings_drift");
+    assert.equal(drift.summary.byJob.forge.calls, 0);
+  }
+});
+
+test("EVL-01 every operation reserves its maximum before transport, including controls, clarification and YAML", async () => {
+  const rows = [cases.find(c => c.id === "ops-pipeline")];
+  const events = [];
+  const run = await simulate({ rows, append(name, data) {
+    if (name === "requests") events.push(["reserve", data.job, data.label]);
+  }, change(ctx) { events.push(["send", ctx.job, ctx.label]); } });
+  assert.deepEqual(new Set(run.attempts.map(a => a.job)), new Set(Object.keys(dry.roles)));
+  assert.equal(events.length, 2 * run.attempts.length);
+  for (const [i, event] of run.attempts.entries()) {
+    const role = dry.roles[event.job];
+    const bound = Buffer.byteLength(JSON.stringify(event.request)) + 1024;
+    assert.equal(event.reservedUsd, (bound * role.inputCeiling + role.maxTokens * role.output) / 1e6);
+    assert.deepEqual(events.slice(i * 2, i * 2 + 2), [["reserve", event.job, event.label], ["send", event.job, event.label]]);
+  }
+  for (const job of Object.keys(dry.roles)) {
+    let sent = false;
+    const client = createClient({ config: { ...dry, limitUsd: 0.000001 }, credentials: {},
+      append() {}, mock() { sent = true; } });
+    const payload = { mode: "AUTO", requestType: "Auto-detect", roughPrompt: rows[0].roughPrompt, targetAI: rows[0].target };
+    await assert.rejects(client.call({ job, user: "data", payload }), /limit_reached/);
+    assert.equal(sent, false);
+    assert.equal(client.heldUsd, 0);
   }
 });
