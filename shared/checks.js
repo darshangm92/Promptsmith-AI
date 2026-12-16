@@ -90,19 +90,23 @@ function looksLikePath(value, before) {
 
 const WORDING_NOUN = /\b(?:meta-commentary(?: about the writing process)?|transitions?|buzzwords?(?: clusters?)?|filler|clich[ée]s?|phrases?|expressions?|words?|openers?|closings?)$/i;
 const WRITING_POSITION = /\b(?:begin(?:ning)?|(?:start|open|end|finish)(?:ing)?|clos(?:e|ing)|sign(?:ing)? off)(?: (?:the|your) \w+)? with$/i;
+const DIRECT_BAN = /\b(?:(?:never|do not|don['’]t) (?:write|say|use|include)|avoid(?: using| writing| saying)?|omit|skip|no)$/i;
+
+// CHK-01: remove earlier quotes and list separators, keeping intervening
+// actions (e.g. "and address it to") so the cue must be adjacent.
+function quoteLead(before) {
+  return before.slice(0, -1).replace(QUOTED_RE, "").trimEnd()
+    .replace(/[, \t]*(?:\b(?:and|or))?$/i, "").replace(/[ \t:(]+$/, "");
+}
 
 // CHK-01: only the quoted object of a wording rule is an example. Keep
 // technical literals, quantities and names even when they occur in a list.
-function wordingExample(value, before, after) {
-  if (before.endsWith("`") || /[\d_]/.test(value) || /\p{Lu}/u.test(value.slice(1).replace(/\bAI\b/g, ""))) return false;
+function wordingExample(value, before, after, lead) {
+  if (/[\d_]/.test(value) || /\p{Lu}/u.test(value.slice(1).replace(/\bAI\b/g, ""))) return false;
   if (value.match(DEADLINE_RE) || value.match(COUNT_RE) || value.match(APPROVAL_RE)) return false;
   if (/^(?:the|our|this|we)\b.*\b(?:is|are|was|were|has|have|will)\b/i.test(value)) return false;
 
-  // Remove earlier examples and list separators, leaving any intervening
-  // action (e.g. "and address it to") in place. The cue must be adjacent.
   const prefix = before.slice(0, -1);
-  const lead = prefix.replace(QUOTED_RE, "").trimEnd()
-    .replace(/[, \t]*(?:\b(?:and|or))?$/i, "").replace(/[ \t:(]+$/, "");
   const cue = lead.replace(/,?[ \t]+(?:like|such as|including|for example|e\.g\.)$/i, "");
   if (WORDING_NOUN.test(cue)) {
     return cue !== lead || /\b(?:avoid|no|never|omit|skip|filler|formulaic|buzzword|do not|don['’]t)\b[^.;!?\n]*$/i.test(cue);
@@ -110,7 +114,7 @@ function wordingExample(value, before, after) {
 
   const negative = /\b(?:never|do not|don['’]t|avoid)\b[^.;!?\n]*$/i.test(lead);
   if (negative && WRITING_POSITION.test(lead)) return true;
-  if (!/\b(?:(?:never|do not|don['’]t) (?:write|say|use|include)|avoid(?: using| writing| saying)?|omit|skip|no)$/i.test(lead)) return false;
+  if (!DIRECT_BAN.test(lead)) return false;
   // A quoted modifier or argument ("unsafe" mode, "root" for the account)
   // is still part of the task. Accept a list separator or a clause boundary.
   if (/^["'”’] in (?:the |your )?(?:email|reply|response|text|writing)\b/i.test(after)) return true;
@@ -156,7 +160,7 @@ function amount(value, after) {
 }
 
 /** CHK-01: index whole facts before their parts, retaining the first displayed position. */
-function indexFacts(text) {
+function indexFacts(text, userInput = false) {
   const facts = new Map();
   const examples = [];
   const slashTerms = new Set();
@@ -186,9 +190,12 @@ function indexFacts(text) {
       if (re === IDENTIFIER_RE && /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(value) && after.startsWith(".")) continue;
       if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value))) continue;
       let key = value;
-      // Keep a user's wording requirement checkable. A voice example cannot
-      // supply a task fact or hide a later use of the same text as a name.
-      const wording = quoted && wordingExample(value, before, after);
+      // Only user bans can supply literal evidence across the two keys.
+      // Generated code quotes stay checkable even inside a voice instruction.
+      const lead = quoted && quoteLead(before);
+      const wording = quoted && (userInput || !before.endsWith("`")) && wordingExample(value, before, after, lead);
+      const userBan = userInput && quoted && (wording || DIRECT_BAN.test(lead) ||
+        /\b(?:do not|never|don['’]t) call$/i.test(lead) || /^["'`”’] must not\b/i.test(after));
       if (wording) {
         key = "wording:" + value;
         examples.push({ start, end });
@@ -223,7 +230,7 @@ function indexFacts(text) {
       // a case change to a function call, camelCase identifier, file or path.
       const productName = re === IDENTIFIER_RE && /^[A-Z][a-z]+[A-Z][a-zA-Z]*$/.test(value) && !after.startsWith("(");
       if (!facts.has(key)) facts.set(key, {
-        text: value, start, quoted, wording, version, runtime, numberOnly, tech: re === TECH_RE, productName,
+        text: value, start, quoted, wording, userBan, version, runtime, numberOnly, tech: re === TECH_RE, productName,
       });
       spans.push({ start, end });
     }
@@ -233,7 +240,7 @@ function indexFacts(text) {
   return { facts, plain: mask(plain, examples), slashTerms, products, lowercaseWords, versionNumbers, numberOnly };
 }
 
-// A name may gain or lose quotation marks in a faithful rewrite.
+// CHK-01: a name or prohibition may change quotation style in a faithful rewrite.
 function contains(index, key, fact, namedRuntime = false) {
   if (index.facts.has(key) || index.slashTerms.has(key)) return true;
   if (fact.tech && index.products.has(key)) return true;
@@ -242,7 +249,9 @@ function contains(index, key, fact, namedRuntime = false) {
   // Do not equate two different named runtimes just because both use 18.
   if (fact.version && namedRuntime && index.numberOnly === fact.version) return true;
   if (fact.numberOnly && index.versionNumbers.has(key)) return true;
-  if (!fact.quoted || fact.wording) return false;
+  if (!fact.quoted) return false;
+  const example = index.facts.get("wording:" + fact.text);
+  if (example && (fact.userBan || example.userBan)) return true;
   let at = index.plain.indexOf(fact.text);
   while (at !== -1) {
     if (!/\w/.test(index.plain[at - 1] || "") && !/\w/.test(index.plain[at + fact.text.length] || "")) return true;
@@ -280,7 +289,7 @@ function indexSources(rough, records) {
       sources.push({ source: "filled value", text: value + (unit || ""), age });
     }
   }
-  const indexed = sources.map(({ source, text, age }) => ({ source, age, ...indexFacts(text) }));
+  const indexed = sources.map(({ source, text, age }) => ({ source, age, ...indexFacts(text, true) }));
   const replacements = new Map();
   for (const s of indexed) {
     if (s.source !== "refinement") continue;

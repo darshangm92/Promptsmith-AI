@@ -193,13 +193,80 @@ test("CHK-01 quoted configuration values, dates and time limits survive negative
     ["unsafe", "root", "deployment succeeded", "trace.log", "tomorrow", "two days", "Red Pine", "Acme"].sort());
 });
 
-test("CHK-01 a quoted command and a voice example cannot supply each other", () => {
+test("CHK-01 a voice example cannot supply a command, but a user's ban supplies the literal", () => {
   const task = 'Set the command to "unlock".';
   const voice = 'Avoid words like "unlock".';
   assert.deepEqual(checkPrompt(entry(task, voice)).findings.map((f) => [f.kind, f.text]), [["dropped", "unlock"]]);
-  assert.deepEqual(checkPrompt(entry(voice, task)).findings.map((f) => [f.kind, f.text]),
-    [["added", "unlock"], ["dropped", "unlock"]]);
+  // CHK-01 compares literal evidence. It cannot judge whether the rewrite obeyed the ban.
+  assert.deepEqual(checkPrompt(entry(voice, task)).findings, []);
   assert.deepEqual(checkPrompt(entry(task, voice + " " + task)).findings, []);
+  const contact = 'Avoid contacting "unlock".';
+  for (const [original, start] of [
+    [voice + " " + task, voice.length + 1 + task.indexOf("unlock")],
+    [task + " " + voice, task.indexOf("unlock")],
+    [contact, contact.indexOf("unlock")],
+  ]) {
+    assert.deepEqual(checkPrompt(entry(original, voice)).findings,
+      [{ kind: "dropped", source: "original", text: "unlock", start }]);
+  }
+});
+
+const quotedBan = 'Do not use "var" or "any".';
+const codeBan = "Do not use `var` or `any`.";
+for (const [original, rewrite] of [
+  [quotedBan, "Never use `var` or `any`."],
+  [quotedBan, 'Do not use "var" or "any" in the code.'],
+  ['Avoid "eval" and "exec" in the script.', "Do not call `eval` or `exec`."],
+  ['Avoid the word "synergy".', 'Do not use "synergy".'],
+  ['Do not say "refund approved".', 'The phrase "refund approved" must not appear.'],
+  [codeBan, quotedBan],
+  [quotedBan, codeBan],
+  [quotedBan, "Never use 'var' or 'any'."],
+  ["Do not use 'var' or 'any'.", codeBan],
+  [codeBan, "Never use ‘var’ or ‘any’."],
+  ["Avoid “var” and “any”.", "Avoid `var` and `any`."],
+  ["Avoid ‘var’ and ‘any’.", "Omit “var” and “any”."],
+  ['Do not use "var" or "any" in the code.', quotedBan],
+  ['Never use "var" or "any".', "In the code, avoid `any` and `var`."],
+  ['Avoid the word "synergy".', "Do not use `synergy`."],
+  ["Do not use `synergy`.", 'Avoid the word "synergy".'],
+  ["Don't say ‘refund approved’.", "Never say `refund approved`."],
+  ["Never write `refund approved`.", 'Do not say "refund approved".'],
+  ['Do not begin with "Good morning".', "Never open with 'Good morning'."],
+  ["Avoid words like ‘unlock’.", "Never use `unlock`."],
+  ["Avoid `eval` and `exec`.", "Do not use “eval” or “exec”."],
+  ['Never write "pending".', "Do not write pending."],
+  [quotedBan, 'Never use "var" or `any`.'],
+]) {
+  test(`CHK-01 keeps a quoted ban from ${original} to ${rewrite}`, () => {
+    assert.deepEqual(checkPrompt(entry(original, rewrite)).findings, []);
+    assert.deepEqual(checkPrompt(entry(rewrite, original)).findings, []);
+  });
+}
+
+test("CHK-01 all supported quote pairs preserve prohibitions from notes", () => {
+  for (const ban of [quotedBan, 'Avoid the word "synergy".', 'Do not begin with "Good morning".']) {
+    const variants = ['""', "''", "``", "“”", "‘’"].map(([open, close]) =>
+      ban.replace(/"([^"]+)"/g, `${open}$1${close}`));
+    for (const extra of variants) {
+      for (const rewrite of variants) {
+        assert.deepEqual(checkPrompt(entry("Draft the update.", rewrite, { extra })).findings, [], `${extra} to ${rewrite}`);
+      }
+    }
+  }
+});
+
+test("CHK-01 a quoted ban still reports removed, introduced and replaced terms at their own offsets", () => {
+  const onlyVar = 'Do not use "var".';
+  const replaced = "Never use `var` or `let`.";
+  const lostAny = { kind: "dropped", text: "any", source: "original", start: quotedBan.indexOf("any") };
+  assert.deepEqual(checkPrompt(entry(quotedBan, onlyVar)).findings, [lostAny]);
+  assert.deepEqual(checkPrompt(entry(onlyVar, codeBan)).findings,
+    [{ kind: "added", text: "any", start: codeBan.indexOf("any"), declared: false }]);
+  assert.deepEqual(checkPrompt(entry(quotedBan, replaced)).findings,
+    [{ kind: "added", text: "let", start: replaced.indexOf("let"), declared: false }, lostAny]);
+  assert.deepEqual(checkPrompt(entry(quotedBan, "Avoid `var` and `anything`.")).findings.map((f) => [f.kind, f.text]),
+    [["added", "anything"], ["dropped", "any"]]);
 });
 
 test("CHK-01 voice examples cannot turn nearby technologies or assertions into examples", () => {
