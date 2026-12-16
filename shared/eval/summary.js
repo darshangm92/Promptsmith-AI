@@ -98,7 +98,7 @@ function diagnostics(results) {
       }
     }
     for (const [name, answer] of Object.entries(row.answers)) {
-      if (answer.failed?.length) deterministicFailures.push({ id, name, checks: answer.failed });
+      if (answer.validation === "FAIL") deterministicFailures.push({ id, name, checks: answer.failed });
       if (answer.faults?.length) formatFaults.push({ id, name, faults: answer.faults });
       if (answer.validation === "VALIDATOR ERROR") validatorErrors.push({ id, name });
       if (answer.yaml?.referTo) referrals.push({ id, name, decision: answer.fallback ?? null });

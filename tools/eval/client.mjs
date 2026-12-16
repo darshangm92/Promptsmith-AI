@@ -8,7 +8,7 @@ import { runOptimize } from "../../background/optimize.js";
 import { ADAPTERS } from "../../background/llm/callModel.js";
 import { redact } from "../../background/llm/http.js";
 import { EvalFailure, verifyForge } from "../../shared/eval/protocol.js";
-import { normalizeAnswer } from "../../shared/eval/validation.js";
+import { hasDuplicateKeys, normalizeAnswer } from "../../shared/eval/validation.js";
 import { budget, maxInputBound, structuredJob } from "../../shared/eval/cost.js";
 
 const transient = new Set(["availability", "timeout", "rate_limit"]);
@@ -36,10 +36,12 @@ function httpFailure(status, data) {
 function readUsage(data, provider) {
   const u = data?.usage;
   if (!u) return null;
-  const input = provider === "openai" ? u.prompt_tokens :
-    u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+  const inputs = provider === "openai" ? [u.prompt_tokens] :
+    [u.input_tokens, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0];
   const output = provider === "openai" ? u.completion_tokens : u.output_tokens;
-  if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+  if (![...inputs, output].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+  const input = inputs.reduce((n, part) => n + part, 0);
+  if (!Number.isSafeInteger(input)) return null;
   return { input, output, reasoning: u.completion_tokens_details?.reasoning_tokens ?? null };
 }
 
@@ -69,9 +71,11 @@ function inspectForge(raw) {
 function structuredReply(text, event, validate) {
   const { normalized, fenced } = normalizeAnswer(text);
   if (fenced) event.formatViolations = ["outer_fence"];
+  const json = fenced ? normalized : text;
   let value;
-  try { value = JSON.parse(fenced ? normalized : text); }
+  try { value = JSON.parse(json); }
   catch { throw new EvalFailure("validation", "invalid_json"); }
+  if (hasDuplicateKeys(json)) throw new EvalFailure("validation", "duplicate_json_keys");
   const corrections = validate(value);
   if (corrections?.length) event.corrections = corrections;
   return value;
@@ -173,7 +177,7 @@ export function createClient({ config, append, mock, credentials, wait = delay }
     if (["length", "max_tokens"].includes(finish)) throw failure("truncated");
     if (finish !== (role.provider === "openai" ? "stop" : "end_turn")) throw failure("schema_validation");
     if (!data.model || (role.provider === "openai" ?
-        typeof data.choices[0].message?.content !== "string" :
+        typeof data.choices?.[0]?.message?.content !== "string" :
         !Array.isArray(data.content) || data.content.some(b => !b || (b.type === "text" && typeof b.text !== "string")))) {
       throw failure("schema_validation");
     }

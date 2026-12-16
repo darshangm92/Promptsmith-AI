@@ -14,6 +14,22 @@ export function normalizeAnswer(raw) {
   return { raw, normalized: lines.join("\n"), fenced: false };
 }
 
+// EVL-01 B1/O7: run only after JSON.parse has validated the grammar. It
+// silently takes the last duplicate key, even for conflicting winners.
+export function hasDuplicateKeys(json) {
+  const scopes = [];
+  for (const [token, colon] of json.matchAll(/"(?:\\.|[^"\\])*"(\s*:)?|[{}]/g)) {
+    if (token === "{") scopes.push(new Set());
+    else if (token === "}") scopes.pop();
+    else if (colon) {
+      const key = JSON.parse(token.slice(0, -colon.length));
+      if (scopes.at(-1).has(key)) return true;
+      scopes.at(-1).add(key);
+    }
+  }
+  return false;
+}
+
 function equal(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
@@ -84,7 +100,7 @@ export function yamlNeeds(text, expected, reviewRule) {
 // alone never decides a pair. A reader failure must not penalize the author.
 export function validateAnswer(c, raw, available) {
   const answer = normalizeAnswer(raw);
-  const strict = !!(c.checks.jsonEquals || c.checks.jsonKeys || c.id === "em-handoff-doc");
+  const strict = Object.hasOwn(c.checks, "jsonEquals") || !!c.checks.jsonKeys || c.id === "em-handoff-doc";
   const faults = [];
   if (answer.fenced && (strict || c.checks.firstLine || c.id === "em-coach" || c.checks.maxWords)) {
     faults.push("outer_fence");
@@ -112,6 +128,11 @@ function checkContent(c, answer, available) {
       tests.validJson = true;
     } catch {
       tests.validJson = false;
+    }
+    if (tests.validJson && hasDuplicateKeys(text)) {
+      // Ambiguous object values cannot prove an answer right or wrong.
+      answer.faults.push("duplicate_json_keys");
+      return { ...answer, tests, failed: [], content: "referred", validation: "INCONCLUSIVE" };
     }
   }
   for (const [name, expected] of Object.entries(checks)) {
@@ -145,7 +166,11 @@ function checkContent(c, answer, available) {
   if (tests.validJson === false) answer.faults.push("invalid_json");
   if (tests.firstLine === false) answer.faults.push("first_line");
   const failed = Object.keys(tests).filter(k => !tests[k]);
-  const content = answer.yaml?.referTo ? "referred" : failed.length ? "fail" :
+  // A decorated but otherwise correct decision line is a presentation
+  // violation. Keep the failed predicate for the judge without forcing a loss.
+  const presentationOnly = failed.length === 1 && failed[0] === "firstLine" &&
+    text.split("\n")[0].replace(/[\s*_\x60#>]/g, "") === checks.firstLine;
+  const content = answer.yaml?.referTo || presentationOnly ? "referred" : failed.length ? "fail" :
     Object.keys(tests).length ? "pass" : "not_applicable";
   const validation = content === "fail" ? "FAIL" : content === "pass" ? "PASS" : "INCONCLUSIVE";
   return { ...answer, tests, failed, content, validation };

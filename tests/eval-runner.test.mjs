@@ -609,3 +609,28 @@ test("EVL-01 every operation reserves its maximum before transport, including co
     assert.equal(client.heldUsd, 0);
   }
 });
+
+test("EVL-01 B1 conflicting duplicate keys fail closed even when JSON.parse would return a valid verdict", async () => {
+  const run = await simulate({ rows: oneCase, change(ctx, original) {
+    if (ctx.job === "judge" && ctx.label === "AC") return editReply(ctx, original, text =>
+      ctx.attempt === 1 ? '{"winn\\u0065r":"first",' + text.slice(1) :
+        text.replace('"marks":{', '"marks":{"format":"fail",'));
+  } });
+  const pair = run.results[0].comparisons.CA;
+  assert.equal(pair.outcome, "failure");
+  assert.equal(pair.judgments.length, 2);
+  assert.ok(pair.judgments[0].verdict);
+  assert.equal(pair.judgments[1].error, "duplicate_json_keys");
+  assert.equal(run.summary.retryUsage.calls, 2);
+  assert.equal(run.summary.cohorts.all.evaluatorFailures.count, 1);
+});
+
+test("EVL-01 malformed provider usage retains the entire reservation before retry", async () => {
+  const run = await simulate({ config: { ...dry, limitUsd: 0.06 }, change() {
+    return { status: 503, raw: '{"usage":{"input_tokens":null,"output_tokens":0}}' };
+  } });
+  assert.equal(run.stopped, "limit_reached");
+  assert.equal(run.summary.usage.calls, 1);
+  assert.equal(run.summary.heldUsd, run.attempts[0].reservedUsd);
+  assert.deepEqual(run.summary.usage.missingUsageAttempts, [1]);
+});

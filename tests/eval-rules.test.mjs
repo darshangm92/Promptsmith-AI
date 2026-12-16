@@ -208,3 +208,14 @@ test("EVL-01 O7 validator errors, unsupported YAML, no check and strict format s
   assert.deepEqual(wrapped.faults, ["outer_fence"]);
   assert.equal(check("qa-dedup-failures", '{"wrong":true}').validation, "FAIL");
 });
+
+test("EVL-01 O7 defers ambiguous JSON and presentation-only decision lines to the judge", () => {
+  const ambiguous = check("dev-cache-grader", '{"score":0,"score":2,"evidence":"profile:42"}');
+  assert.equal(ambiguous.validation, "INCONCLUSIVE");
+  assert.deepEqual(ambiguous.faults, ["duplicate_json_keys"]);
+  const decorated = check("arch-choose-store", "**B**\n38 940 40 890");
+  assert.deepEqual(decorated.failed, ["firstLine"]);
+  assert.equal(decorated.validation, "INCONCLUSIVE");
+  assert.equal(check("arch-choose-store", "A\n38 940 40 890").validation, "FAIL");
+  assert.equal(check("arch-choose-store", "**B**\n38 940").validation, "FAIL");
+});
