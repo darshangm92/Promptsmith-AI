@@ -121,6 +121,16 @@ test("CHK-01 XML structure and numbered Markdown headings leave real values sele
   for (const f of findings) assert.equal(filledPrompt(e).slice(f.start, f.start + f.text.length), f.text);
 });
 
+test("CHK-01 XML attributes keep task values separate from formatting and step ordinals", () => {
+  const e = entry("Review my code",
+    '<output_format type="markdown"><step step_number="1">1. Read</step><step index="2">Step 2 - Review</step></output_format>');
+  assert.deepEqual(checkPrompt(e).findings, []);
+  e.result.optimizedPrompt += '\n<runtime_info language="Python" version="3.12" project_name="Blue Oak">Use trace.log.</runtime_info>';
+  const { findings } = checkPrompt(e);
+  assert.deepEqual(findings.map((f) => f.text).sort(), ["3.12", "Blue Oak", "Python", "trace.log"]);
+  for (const f of findings) assert.equal(filledPrompt(e).slice(f.start, f.start + f.text.length), f.text);
+});
+
 test("CHK-01 prose abbreviations and slashes are distinct from paths and tool requirements", () => {
   const e = entry("Write login tests", "For DevOps teams use pass/fail and/or Given/When/Then, e.g., in CI/CD reports (i.e. automation).");
   assert.deepEqual(checkPrompt(e).findings, []);
@@ -162,6 +172,20 @@ test("CHK-01 equivalent counts, percentages and durations distinguish changed qu
   e.result.optimizedPrompt = "Give 4 ideas. Target 81% of 10,001 users within 2ms.";
   assert.deepEqual(checkPrompt(e).findings.filter((f) => f.kind === "added").map((f) => f.text),
     ["4", "81%", "10,001", "2ms"]);
+});
+
+test("CHK-01 a separate scalar fill can acquire its unit, but changing a supplied deadline still warns", () => {
+  const e = entry("Wait [TIME] seconds.", "Wait [TIME] seconds.");
+  e.filled = { "[TIME]": "2" };
+  assert.deepEqual(checkPrompt(e).findings, []);
+  const next = entry(e.input.roughPrompt, "Wait 2s.");
+  next.pass = "refine";
+  next.checkContext = refinementContext(e);
+  assert.deepEqual(checkPrompt(next).findings, []);
+  assert.deepEqual(checkPrompt(entry("Ship within 3 hours", "Ship within 3 days")).findings.map((f) => f.kind),
+    ["added", "dropped"]);
+  assert.deepEqual(checkPrompt(entry("Allow 3 retries", "Ship within 3 days")).findings.map((f) => f.kind),
+    ["added", "dropped"]);
 });
 
 test("CHK-01 a single confirmed runtime is credited only on an unambiguous affirmative answer", () => {

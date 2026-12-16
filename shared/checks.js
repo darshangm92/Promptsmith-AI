@@ -33,35 +33,45 @@ function mask(text, spans) {
   return out + text.slice(last);
 }
 
-// CHK-01: blank just the structural characters. Keep the content of a tag,
-// including attribute values, and the numbers in a heading's actual title.
+// CHK-01: each tag boundary can start a new list. Mask tag and attribute
+// names, retaining values unless they describe formatting or list position.
 function withoutStructure(text) {
   const blank = (s) => " ".repeat(s.length);
   return text
-    .replace(/<\/?[a-zA-Z_][\w:.-]*(?=[\s/>])|\/>/g, blank)
-    .replace(/^[ \t>]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*{1,2}|__)?(?:step[ \t]+\d+[:.)]|\d+[.)]|\(\d+\))(?=\s|\*|_|$)/gim, blank)
+    .replace(/<\/?[a-zA-Z_][\w:.-]*(?:\s[^<>]*)?\/?>/g, (tag) => {
+      const content = tag.slice(0, -1)
+        .replace(/^<\/?[\w:.-]+|\/$/g, blank)
+        .replace(/\b(?:step[_-]?number|index|position)\s*=\s*["']\d+["']/gi, blank)
+        .replace(/\b(?:type|format)\s*=\s*["'](?:markdown|text|xml|json)["']/gi, blank)
+        .replace(/(?<=\s)[\w:.-]+\s*=/g, blank);
+      return content + "\n";
+    })
+    .replace(/^[ \t>]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*{1,2}|__)?(?:step[ \t]+\d+(?:[:.)]|[ \t]+-)|\d+[.)]|\(\d+\))(?=\s|\*|_|$)/gim, blank)
     .replace(/^[ \t]*#{1,6}[ \t]+\d+(?:\.\d+)+\.?(?=[ \t]+[A-Z])/gm, blank);
 }
 
-// A bare slash between words isn't sufficient evidence of a path.
+// Match whole tokens first, so filenames, URLs and versions stay selectable.
 const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 const PATH_RE = /(?<![\w/<])(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|[\w.-]+[\\/])[\w.@/-][\w.@/\\-]*/g;
-const STACK = "Node(?:\\.js)?|Python|Java(?:Script)?|React|TypeScript|PostgreSQL|Ruby|Chrome|Playwright|Kubernetes|GitHub|Docker|Redis|MySQL|MongoDB|Rust|Selenium|Cypress|AWS|Azure|GCP";
+const STACK = "Node(?:\\.js)?|Python|Java(?:Script)?|React|TypeScript|PostgreSQL|Ruby|Chrome|Playwright|" +
+  "Kubernetes|GitHub|Docker|Redis|MySQL|MongoDB|Rust|Selenium|Cypress|AWS|Azure|GCP";
 const VERSION_RE = new RegExp("\\b(" + STACK + String.raw`|Go)[ \t]+(?:version[ \t]+)?v?(\d+(?:\.\d+)*)\b`, "gi");
 const TECH_RE = new RegExp("\\b(?:" + STACK + "|CI/CD|DevOps|Go)\\b", "gi");
 const IDENTIFIER_RE = /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\b|\b[A-Za-z_$][\w$]*(?=\()|\b\w*_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b/g;
-const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|[KMG]i?B\b)|k\b|\b)/gi;
+const NUMBER_RE = /(?<!\w)(?:v|[-+])?\d+(?:,\d{3})*(?:\.\d+)*(?:[ \t]?(?:%|ms\b|s\b|min\b|h\b|d\b|[KMG]i?B\b)|k\b|\b)/gi;
+const UNIT_RE = /^[ \t]*(percent|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b/i;
+const UNITS = { percent: "%", millisecond: "ms", second: "s", minute: "min", hour: "h", day: "d" };
 const COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const COUNT_RE = new RegExp("\\b(?:" + COUNTS.join("|") + ")\\b(?= (?:ideas?|items?|users?|requests?|retries|attempts?|days?|hours?|seconds?|scenarios?|words?|examples?)\\b)", "gi");
 const QUOTED_RE = /"([^"\n]{1,100})"|“([^”\n]{1,100})”|(?<!\w)'([^'\n]{1,100})'(?!\w)|‘([^’\n]{1,100})’|`([^`\n]{1,100})`/g;
 const DEADLINE_RE = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|tonight)\b/gi;
-const APPROVAL_RE = /\b(?:(?!requires? |needs? |get |obtain )[a-z]+[ -])?approval\b/gi;
+const APPROVAL_RE = /\b(?:(?!(?:require[sd]?|need[sd]?|get|obtain|without|before|after) )[a-z]+[ -])?approval\b/gi;
 
 // CHK-01: a file extension, explicit path syntax or a filesystem operation
 // distinguishes relative paths from prose such as pass/fail or Given/When/Then.
 function looksLikePath(value, before) {
   return /[.\\@\d_-]/.test(value) || value.startsWith("/") ||
-    /(?:[`'"]|\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+)$/.test(before);
+    /\b(?:path|file|folder|directory|read|edit|open|update|write to)[: ]+[`'"]?$/i.test(before);
 }
 
 // CHK-01: look for a list of examples of wording. Do not ignore whole voice
@@ -90,10 +100,8 @@ function amount(value, after) {
   const count = COUNTS.indexOf(value.toLowerCase());
   let n = count < 0 ? value.replace(/^v/i, "").replace(/[, \t]/g, "") : String(count);
   if (/^\d+k$/i.test(n)) n = n.slice(0, -1) + "000";
-  if (/^\s*percent\b/i.test(after)) return n + "%";
-  if (/^\s*milliseconds?\b/i.test(after)) return n + "ms";
-  if (/^\s*seconds?\b/i.test(after)) return n + "s";
-  return n;
+  const unit = UNIT_RE.exec(after)?.[1].toLowerCase().replace(/s$/, "");
+  return unit ? n + (UNITS[unit] || unit) : n;
 }
 
 /** CHK-01: index whole facts before their parts, retaining the first displayed position. */
@@ -114,7 +122,7 @@ function indexFacts(text) {
       const end = start + value.length;
       const before = plain.slice(Math.max(0, start - 240), start);
       const after = plain.slice(end, end + 60);
-      if (re === PATH_RE && (!looksLikePath(value, before.toLowerCase()) || /^ci\/cd$/i.test(value))) continue;
+      if (re === PATH_RE && (!looksLikePath(value, before) || /^ci\/cd$/i.test(value))) continue;
       if (re === IDENTIFIER_RE && /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(value) && after.startsWith(".")) continue;
       if (quoted && (plain.slice(start, end) !== value || !/\p{L}/u.test(value) || wordingExample(before.slice(0, -1)))) continue;
       let key = value;
@@ -136,7 +144,13 @@ function indexFacts(text) {
       }
       if (re === PATH_RE) key = value.replace(/^\.\//, "");
       if (re === NUMBER_RE || re === COUNT_RE) key = amount(value, after);
-      if (re === DEADLINE_RE || re === APPROVAL_RE) key = value.toLowerCase();
+      if (re === DEADLINE_RE) key = value.toLowerCase();
+      if (re === APPROVAL_RE) {
+        // A request to explain approval is not itself an approval requirement.
+        if (!/\b(?:require[sd]?|obtain|need[sd]?|get|before|after|without)\s+$/i.test(before) &&
+            !/^\s+(?:is\s+)?(?:required|mandatory)\b/i.test(after)) continue;
+        key = value.toLowerCase();
+      }
       const runtime = version ? product(match[1]) : null;
       if (!facts.has(key)) facts.set(key, { text: value, start, quoted, version, runtime, numberOnly, tech: re === TECH_RE });
       spans.push({ start, end });
@@ -175,15 +189,21 @@ function confirmedAnswer({ question, answer }) {
 // CHK-01: records are newest first. Only retire an older version for an
 // explicit replacement of that same product, never for "also test Node 20".
 function indexSources(rough, records) {
-  const sources = [{ source: "original", text: mask(rough, findBrackets(rough)), age: records.length }];
+  const brackets = findBrackets(rough);
+  const sources = [{ source: "original", text: mask(rough, brackets), age: records.length }];
   for (const [age, record] of records.entries()) {
     if (record.extra) sources.push({ source: "notes", text: record.extra, age });
     for (const [i, a] of (record.answers || []).entries()) {
       if (a.answer) sources.push({ source: `answer ${i + 1}`, text: confirmedAnswer(a), age });
     }
     if (record.refinement) sources.push({ source: "refinement", text: record.refinement, age });
-    for (const value of Object.values(record.filled || {})) {
-      if (value) sources.push({ source: "filled value", text: value, age });
+    for (const [name, value] of Object.entries(record.filled || {})) {
+      if (!value) continue;
+      // The number and its unit may come from different user inputs.
+      // Only use the unit from the original, never one inferred by the model.
+      const hole = brackets.find((b) => b.text === name);
+      const unit = hole && /^\d+(?:\.\d+)?$/.test(value) ? UNIT_RE.exec(rough.slice(hole.end))?.[0] : "";
+      sources.push({ source: "filled value", text: value + (unit || ""), age });
     }
   }
   const indexed = sources.map(({ source, text, age }) => ({ source, age, ...indexFacts(text) }));
