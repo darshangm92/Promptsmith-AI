@@ -2,7 +2,6 @@
 // (with Undo), open in Result, export JSON or Markdown, and clear unstarred (with Undo).
 
 import { STORE, targetLabel } from "../shared/constants.js";
-import { scoreTone } from "../shared/analyzer.js";
 import { filledPrompt } from "../shared/result.js";
 import { getProvider } from "../shared/providers.js";
 import {
@@ -21,7 +20,6 @@ function titleOf(entry) {
 
 function sublineOf(entry) {
   const parts = [
-    targetLabel(entry.input?.targetAI),
     entry.result?.mode,
     entry.result?.requestType,
     `${getProvider(entry.meta?.provider)?.label || entry.meta?.provider || ""} ${entry.meta?.model || ""}`.trim(),
@@ -74,10 +72,11 @@ async function remove(entry) {
   });
 }
 
+// HLT-05: show the target once and include it in the accessible name.
 function item(entry) {
-  const after = entry.scores?.after?.score ?? 0;
-  const node = el("div", { class: "lib-item", role: "button", tabindex: "0", "aria-label": `Open: ${titleOf(entry)}` }, [
-    el("div", { class: `score-tile tone-${scoreTone(after)}`, title: `Health ${after}/100`, text: String(after) }),
+  const target = targetLabel(entry.input?.targetAI);
+  const node = el("div", { class: "lib-item", role: "button", tabindex: "0", "aria-label": `Open: ${titleOf(entry)} · ${target}` }, [
+    el("div", { class: "target-tile", text: target }),
     el("div", { class: "lib-main" }, [
       el("div", { class: "lib-title", title: titleOf(entry), text: titleOf(entry) }),
       el("div", { class: "lib-sub", text: sublineOf(entry) }),
@@ -124,10 +123,11 @@ function exportJson() {
   downloadFile(`promptsmith-library-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(history, null, 2), "application/json");
 }
 
+// HLT-05: Markdown has no tile, so keep the target on the metadata line.
 function exportMarkdown() {
   const parts = ["# PromptSmith AI library", ""];
   for (const e of history) {
-    parts.push(`## ${titleOf(e)}`, "", `${sublineOf(e)} · health ${e.scores?.before?.score ?? 0} → ${e.scores?.after?.score ?? 0}${e.starred ? " · starred" : ""}`, "");
+    parts.push(`## ${titleOf(e)}`, "", `${targetLabel(e.input?.targetAI)} · ${sublineOf(e)}${e.starred ? " · starred" : ""}`, "");
     parts.push("### Optimized prompt", "", "```text", filledPrompt(e), "```", "", "### Original", "", "```text", e.input?.roughPrompt || "", "```", "");
   }
   downloadFile(`promptsmith-library-${new Date().toISOString().slice(0, 10)}.md`, parts.join("\n"));

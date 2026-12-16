@@ -1,6 +1,5 @@
 /* PromptSmith AI side panel styles. Dark and light themes share one set of tokens.
-   The brand gradient is reserved for the logo, primary buttons, active tab, gauges,
-   numbered badges, switches when on and the delta number. */
+   The brand gradient highlights controls and active states. */
 
 @font-face {
   font-family: "Poppins";
@@ -300,41 +299,18 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .btn.busy .ico, .spin { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- health ---------- */
-.health { display: flex; gap: 14px; align-items: center; }
-.gauge { position: relative; width: 96px; height: 96px; flex: none; }
-.gauge svg { width: 100%; height: 100%; }
-.gauge-track { fill: none; stroke: var(--surface-3); stroke-width: 10; }
-.gauge-arc {
-  fill: none; stroke: var(--bad); stroke-width: 10; stroke-linecap: round;
-  transition: stroke-dashoffset .6s var(--ease), stroke .3s;
-  filter: drop-shadow(0 0 5px currentColor);
-}
-.gauge-arc.tone-good { stroke: var(--good); color: rgba(34,197,94,.55); }
-.gauge-arc.tone-info { stroke: var(--info); color: rgba(56,189,248,.55); }
-.gauge-arc.tone-warn { stroke: var(--warn); color: rgba(245,158,11,.55); }
-.gauge-arc.tone-bad { stroke: var(--bad); color: rgba(239,68,68,.45); }
-.gauge-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; line-height: 1; }
-.gauge-score { font-size: 26px; font-weight: 700; }
-.gauge-max { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
-.health-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.health-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+/* ---------- HLT-05 drafting details ---------- */
+.health-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .badge {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
   font-size: 10.5px; font-weight: 600; background: var(--surface-3); color: var(--muted); border: 1px solid var(--line);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.badge.tone-good { color: var(--good); background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.3); }
-.badge.tone-info { color: var(--info); background: rgba(56,189,248,.12); border-color: rgba(56,189,248,.3); }
 .badge.tone-warn { color: var(--warn-ink); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
-.badge.tone-bad { color: var(--bad); background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.3); }
 .badge-grad { background: var(--grad); color: #fff; border-color: transparent; }
 
-.badge.tone-neutral { color: var(--ink); background: var(--surface-3); border-color: var(--line); }
-.gauge-arc.tone-neutral { stroke: var(--muted); color: rgba(142,142,171,.35); }
-.badges { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; margin-left: auto; }
-.badge-fill { color: var(--warn-ink); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.45); }
+.badge-fill { margin-left: auto; color: var(--warn-ink); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.45); }
 .health-head .icon-btn { margin-left: -4px; }
 .icon-btn.tiny { width: 24px; height: 24px; border-radius: 8px; }
 .icon-btn.tiny .ico { width: 14px; height: 14px; }
@@ -486,23 +462,6 @@ details[open] > summary .chev { transform: rotate(180deg); }
 
 .hero { background: var(--grad-soft), var(--surface); }
 .badges { display: flex; flex-wrap: wrap; gap: 5px; }
-.scores { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0; }
-.mini-gauge { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; color: var(--muted); }
-.mini-ring {
-  --p: 0; --c: var(--bad);
-  width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface-3) 0);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--c) 35%, transparent);
-}
-.mini-ring::before { content: ""; grid-area: 1 / 1; width: 46px; height: 46px; border-radius: 50%; background: var(--surface); }
-.mini-ring span { grid-area: 1 / 1; z-index: 1; font-size: 15px; font-weight: 700; color: var(--ink); }
-.mini-ring.tone-good { --c: var(--good); }
-.mini-ring.tone-info { --c: var(--info); }
-.mini-ring.tone-warn { --c: var(--warn); }
-.mini-ring.tone-bad { --c: var(--bad); }
-.arrow { color: var(--muted); font-size: 16px; }
-.delta { font-size: 28px; font-weight: 800; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.delta.neutral { background: none; color: var(--muted); }
 .meta-line { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .mode-note { margin: 0; font-size: 12px; color: var(--muted); }
 
@@ -592,13 +551,11 @@ mark.ph.filled { background: rgba(34,197,94,.16); color: var(--good); outline-co
   transition: border-color .15s, transform .15s var(--ease);
 }
 .lib-item:hover { border-color: var(--violet); }
-.score-tile {
-  width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center;
-  font-weight: 800; font-size: 14px; color: #fff; background: var(--bad);
+.target-tile {
+  width: 64px; min-height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center;
+  font-weight: 600; font-size: 11px; text-align: center; color: var(--ink); background: var(--surface-3);
+  overflow-wrap: anywhere;
 }
-.score-tile.tone-good { background: var(--good); }
-.score-tile.tone-info { background: var(--info); }
-.score-tile.tone-warn { background: var(--warn); }
 .lib-main { flex: 1; min-width: 0; }
 .lib-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

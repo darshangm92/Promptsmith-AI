@@ -4,7 +4,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { analyzePrompt, scoreTone } from "../shared/analyzer.js";
+import { draftingExamples } from "./fixtures/drafting.mjs";
+import { analyzePrompt } from "../shared/analyzer.js";
 import { parseModelJson, normalizeResult, findPlaceholders, placeholderRegex, applyFilled, PLACEHOLDER_RE } from "../shared/result.js";
 import { LYRA_V3, OUTPUT_CONTRACT, SYSTEM_PROMPT, buildUserMessage } from "../background/prompts/lyra.js";
 import { normalizeSettings, DEFAULT_SETTINGS, REQUEST_TYPES, TARGETS } from "../shared/constants.js";
@@ -27,23 +28,20 @@ const E1 = {
 
 // ---------- 1. analyzer ----------
 describe("analyzer", () => {
-  test("empty prompt scores 0", () => {
+  test("HLT-05 empty prompt has no details or tips", () => {
     const r = analyzePrompt("   ");
-    assert.equal(r.score, 0);
-    assert.equal(r.label, "Empty");
+    assert.equal(r.summary, "0 of 9 details found");
     assert.equal(r.tips.length, 0);
   });
 
-  test('"write tests" is Vague with 3 tips', () => {
+  test('HLT-05 "write tests" keeps 3 tips and text counts', () => {
     const r = analyzePrompt("write tests");
-    assert.ok(r.score < 30, `score ${r.score}`);
-    assert.equal(r.label, "Vague");
     assert.equal(r.tips.length, 3);
     assert.equal(r.words, 2);
     assert.equal(r.tokens, Math.ceil("write tests".length / 4));
   });
 
-  test("a full CO-STAR prompt is Precision with every chip on", () => {
+  test("HLT-05 a full CO-STAR prompt has every chip on", () => {
     const full = [
       "You are a senior SDET.",
       "Context: our app is a React checkout built using Playwright and TypeScript.",
@@ -55,8 +53,7 @@ describe("analyzer", () => {
       "For example, Input: a valid card. Output: an order confirmation page.",
     ].join(" ");
     const r = analyzePrompt(full);
-    assert.ok(r.score >= 90, `score ${r.score}`);
-    assert.equal(r.label, "Precision");
+    assert.equal(r.summary, "9 of 9 details found");
     for (const s of r.signals) assert.equal(s.on, true, `${s.key} should be on`);
   });
 
@@ -66,11 +63,13 @@ describe("analyzer", () => {
     assert.equal(ctx.value, 0.5);
   });
 
-  test("score colors", () => {
-    assert.equal(scoreTone(80), "good");
-    assert.equal(scoreTone(60), "info");
-    assert.equal(scoreTone(40), "warn");
-    assert.equal(scoreTone(10), "bad");
+  test("HLT-05 keyword stuffing and a specific bug report both get neutral drafting hints", () => {
+    for (const text of draftingExamples) {
+      const r = analyzePrompt(text);
+      assert.equal(r.summary, `${r.signals.filter((s) => s.on).length} of 9 details found`);
+      assert.doesNotMatch([r.summary, ...r.tips].join(" "), /strong|precision|weak|vague|needs work|decent/i);
+      for (const key of ["score", "label", "tone"]) assert.ok(!(key in r));
+    }
   });
 });
 

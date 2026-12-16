@@ -3,7 +3,6 @@
 
 import { STORE, MAX_PROMPT_CHARS, MAX_EXTRA_CHARS, MAX_REFINEMENT_CHARS, MAX_ANSWERS, TARGETS, MODES, REQUEST_TYPES } from "../shared/constants.js";
 import { needsKey, getProvider } from "../shared/providers.js";
-import { analyzePrompt } from "../shared/analyzer.js";
 import { parseModelJson, normalizeResult, filledPrompt } from "../shared/result.js";
 import { clipRaw } from "../shared/debug.js";
 import { priceFor, costFor } from "../shared/pricing.js";
@@ -16,11 +15,6 @@ import { livePricesFor } from "./models.js";
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-}
-
-function health(text) {
-  const r = analyzePrompt(text);
-  return { score: r.score, label: r.label };
 }
 
 async function findEntry(id) {
@@ -57,6 +51,7 @@ function cleanInput(payload) {
   };
 }
 
+// HLT-05: store the result without grading either prompt.
 export async function runOptimize(payload, progress = () => {}) {
   const started = Date.now();
   const input = cleanInput(payload || {});
@@ -143,10 +138,6 @@ export async function runOptimize(payload, progress = () => {}) {
     },
     result,
     filled: {},
-    scores: {
-      before: health(previous ? previous.prompt : input.roughPrompt),
-      after: result.status === "optimized" ? health(result.optimizedPrompt) : null,
-    },
     meta: {
       provider: engine.provider,
       model: engine.model,

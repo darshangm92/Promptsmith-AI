@@ -107,26 +107,15 @@
           </div>
         </div>
 
-        <div class="card health-card">
-          <div class="health">
-            <div class="gauge" aria-hidden="true">
-              <svg viewBox="0 0 120 120">
-                <circle class="gauge-track" cx="60" cy="60" r="50"/>
-                <circle id="gaugeArc" class="gauge-arc" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 60 60)"/>
-              </svg>
-              <div class="gauge-center"><span id="healthScore" class="gauge-score">0</span><span class="gauge-max">/100</span></div>
-            </div>
-            <div class="health-body">
-              <div class="health-head">
-                <h2 class="card-title" id="healthTitle">Prompt health</h2>
-                <button id="legendBtn" class="icon-btn tiny" type="button" aria-expanded="false" aria-controls="chipLegend" aria-label="What the signal chips mean" title="What the signal chips mean"><svg class="ico"><use href="#i-info"/></svg></button>
-                <span class="badges"><span id="healthLabel" class="badge">Empty</span><span id="fillBadge" class="badge badge-fill" hidden></span></span>
-              </div>
-              <div class="chips-wrap">
-                <div id="healthChips" class="signal-chips" role="group" aria-label="CO-STAR signals. Activate a missing one to add a line for it."></div>
-                <p id="chipTip" class="chip-tip" aria-hidden="true" hidden></p>
-              </div>
-            </div>
+        <div class="card">
+          <div class="health-head">
+            <h2 class="card-title" id="detailCount" aria-live="polite">0 of 9 details found</h2>
+            <button id="legendBtn" class="icon-btn tiny" type="button" aria-expanded="false" aria-controls="chipLegend" aria-label="What the signal chips mean" title="What the signal chips mean"><svg class="ico"><use href="#i-info"/></svg></button>
+            <span id="fillBadge" class="badge badge-fill" hidden></span>
+          </div>
+          <div class="chips-wrap">
+            <div id="healthChips" class="signal-chips" role="group" aria-label="CO-STAR signals. Activate a missing one to add a line for it."></div>
+            <p id="chipTip" class="chip-tip" aria-hidden="true" hidden></p>
           </div>
           <div id="chipLegend" class="chip-legend" hidden>
             <p class="legend-intro">Each chip is a CO-STAR signal. Filled means found, outlined means partly there, dashed means missing. Click a missing or partial chip to add a line for it, then type over the selected bracket.</p>

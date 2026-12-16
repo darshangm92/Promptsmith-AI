@@ -1,9 +1,8 @@
 // Result tab: empty state, Lyra's clarifying questions (needs_input), and the optimized view with
-// before/after health, the prompt with highlighted placeholders, fill-in, slots, scorecard,
+// the prompt with highlighted placeholders, fill-in, slots, scorecard,
 // refine and test drive. All model text is rendered with textContent through el().
 
 import { STORE, REFINEMENTS, JOB_KIND, targetLabel } from "../shared/constants.js";
-import { scoreTone } from "../shared/analyzer.js";
 import { placeholderRegex, filledPrompt, unfilledPlaceholders } from "../shared/result.js";
 import { formatCost } from "../shared/pricing.js";
 import { getProvider } from "../shared/providers.js";
@@ -113,15 +112,6 @@ function collapsible(title, meta, open, body) {
       icon("chevron", "chev"),
     ]),
     el("div", { class: "collapsible-body" }, body),
-  ]);
-}
-
-function miniGauge(label, score) {
-  return el("div", { class: "mini-gauge" }, [
-    el("div", { class: `mini-ring tone-${scoreTone(score)}`, style: { "--p": String(score) }, role: "img", "aria-label": `${label} health ${score} of 100` }, [
-      el("span", { text: String(score) }),
-    ]),
-    el("span", { text: label }),
   ]);
 }
 
@@ -303,11 +293,9 @@ function openMenu(anchor) {
   menu.querySelector("button").focus();
 }
 
+// HLT-05: identify the result by its settings and engine.
 function heroCard() {
   const r = entry.result;
-  const before = entry.scores?.before?.score ?? 0;
-  const after = entry.scores?.after?.score ?? 0;
-  const delta = after - before;
   const badges = [
     el("span", { class: "badge badge-grad", text: r.mode }),
     r.requestType ? el("span", { class: "badge", text: r.requestType }) : null,
@@ -317,12 +305,6 @@ function heroCard() {
   ];
   return card("hero", [
     el("div", { class: "badges" }, badges),
-    el("div", { class: "scores" }, [
-      miniGauge("Before", before),
-      el("span", { class: "arrow", "aria-hidden": "true", text: "→" }),
-      miniGauge("After", after),
-      el("span", { class: `delta ${delta > 0 ? "" : "neutral"}`, text: delta > 0 ? `+${delta}` : delta === 0 ? "±0" : String(delta) }),
-    ]),
     r.modeNote ? el("p", { class: "mode-note", text: r.modeNote }) : null,
     el("div", { class: "meta-line", text: metaLine(entry.meta) }),
     ...(entry.meta?.warnings || []).map((w) => banner(w, "warn")),
