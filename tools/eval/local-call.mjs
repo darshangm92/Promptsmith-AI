@@ -13,6 +13,8 @@ export async function localCall(session, role, event, messages) {
     guard(!session.paused, "paused");
     return host.prepare(pins, body, session.warmup);
   }, () => host.chat(body, role.timeoutMs));
+  const fail = code => { throw new EvalFailure("provider", code); };
+  if (reply.skipped) fail("context_capacity");
   const { raw, status, error, context, latencyMs } = reply;
   if (!replay) {
     try {
@@ -24,19 +26,19 @@ export async function localCall(session, role, event, messages) {
     }
   }
   Object.assign(event, { model: role.model, context, latencyMs, status, reservedUsd: 0, estimatedUsd: 0, reportedUsd: 0 });
-  const fail = code => { throw new EvalFailure("provider", code); };
   if (error) fail(error);
   guard(status < 300 || status >= 400, "redirect_refused");
   if (status !== 200) {
-    guard(!/context|truncat/i.test(raw), "context_rejected");
+    if (status >= 400 && /context|truncat/i.test(raw)) fail("context_rejected");
     fail(status >= 500 ? "availability" : "request_rejected");
   }
   let data;
   try { data = JSON.parse(raw); } catch { fail("invalid_json"); }
   guard(data?.model === role.model && !data.remote_model && !data.remote_host, "model_mismatch");
   const { prompt_eval_count: input, eval_count: output, eval_duration: ns } = data;
-  guard(Number.isSafeInteger(input) && input > 0 && input <= context.inputBound &&
-    input + role.maxTokens <= context.loaded && !data.truncated, "context_usage");
+  if (data.truncated) fail("context_rejected");
+  guard(Number.isSafeInteger(input) && input > 0, "context_usage");
+  if (input + role.maxTokens > context.loaded) fail("context_capacity");
   guard(Number.isSafeInteger(output) && output >= 0 && output <= role.maxTokens, "output_usage");
   event.usage = { input, output, ns, promptNs: data.prompt_eval_duration };
   if (data.done_reason === "length") fail("truncated");

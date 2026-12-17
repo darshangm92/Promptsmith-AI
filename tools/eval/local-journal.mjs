@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync, existsSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { guard } from "./ollama.mjs";
+import { EvalFailure } from "../../shared/eval/protocol.js";
 
 export const sha = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const read = path => JSON.parse(readFileSync(path, "utf8"));
@@ -80,6 +81,10 @@ export function openJournal(parent, config, resume, readOnly = false) {
   }
   async function exchange(request, prepare, generate) {
     if (cursor < log.length) {
+      if (log[cursor].type === "context_skip") {
+        append("context_skip", request);
+        return { skipped: true };
+      }
       append("request", request);
       if (cursor < log.length) {
         guard(log[cursor].type === "response", "replay_mismatch");
@@ -92,7 +97,15 @@ export function openJournal(parent, config, resume, readOnly = false) {
       return lost;
     }
     guard(!readOnly, "incomplete_trial");
-    const context = await prepare();
+    // EVL-01 B3: seal a deterministic preflight refusal without a send record.
+    let context;
+    try {
+      context = await prepare();
+    } catch (error) {
+      if (!(error instanceof EvalFailure) || error.kind !== "provider" || error.code !== "context_capacity") throw error;
+      append("context_skip", request);
+      return { skipped: true };
+    }
     append("request", request);
     const start = performance.now();
     const response = await generate();

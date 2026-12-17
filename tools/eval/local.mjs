@@ -6,15 +6,17 @@ import { judges, ollama, localRoles, origin, guard } from "./ollama.mjs";
 import { openJournal, runPath, sha } from "./local-journal.mjs";
 import { trial, rule, questions } from "./trial.mjs";
 import { baseline, check, selectedJudge } from "./local-baseline.mjs";
+import { matcherCheck, matcherPlan } from "./matcher-check.mjs";
 import { maxRetries } from "../../shared/eval/cost.js";
 import { SYSTEM_PROMPT } from "../../background/prompts/lyra.js";
 
 export function localOptions(values) {
-  const mode = values["judge-trial"] ? "trial" : values.baseline ? "baseline" : values.check ? "check" : null;
+  const modes = ["judge-trial", "baseline", "check", "matcher-check", "rehearsal"].filter(key => values[key]);
+  const mode = modes[0] === "judge-trial" ? "trial" : modes[0];
   guard(values.local && values.profile === "local" && !values.live && !values["dry-run"] &&
     !values.faults && values["limit-usd"] === undefined && /^\d{1,9}$/.test(values.seed ?? "20261216") &&
-    [values["judge-trial"], values.baseline, values.check].filter(Boolean).length === 1 &&
-    (mode === "baseline" ? !!values["trial-id"] : values["trial-id"] === undefined), "local_arguments");
+    modes.length === 1 &&
+    (["baseline", "rehearsal"].includes(mode) ? !!values["trial-id"] : values["trial-id"] === undefined), "local_arguments");
   for (const field of ["resume", "trial-id"]) if (Object.hasOwn(values, field)) runPath(".", values[field]);
   const log = values["server-log"] ?? "ollama/serve.log";
   guard(/^[a-zA-Z0-9_-]+\/serve\.log$/.test(log), "invalid_server_log");
@@ -42,7 +44,8 @@ export function loadEvidence(file) {
 
 export async function runLocal(settings, base, root, hostOverride) {
   const { seed, mode, resume } = settings;
-  guard(settings.local === true && settings.profile === "local" && ["trial", "check", "baseline"].includes(mode),
+  guard(settings.local === true && settings.profile === "local" &&
+    ["trial", "check", "baseline", "matcher-check", "rehearsal"].includes(mode),
     "local_arguments");
   const parent = join(root, "evals/runs");
   const host = hostOverride ?? ollama(undefined, loadEvidence(join(parent, settings.log)));
@@ -53,15 +56,21 @@ export async function runLocal(settings, base, root, hostOverride) {
     roles: judges.map(model => localRoles(model, seed).judge),
     source: sources(["tools/eval/trial.mjs", "tools/eval/trial-pairs.mjs", "tools/eval/ollama.mjs",
       "tools/eval/local-call.mjs", "tools/eval/client.mjs", "shared/eval/protocol.js", "shared/eval/validation.js"]) };
+  const tune = base.cases.filter(c => c.split === "tune");
+  const cases = {
+    baseline: base.cases, trial: tune, rehearsal: tune.slice(0, 8),
+    check: tune.filter(c => c.id === "arch-choose-store"),
+    "matcher-check": tune.filter(c => matcherPlan.probes.some(p => p.id === c.id)),
+  }[mode];
   const config = { ...base, profile: "local", mode, calibration, data: "LOCAL " + mode,
-    warmup: base.cases.find(c => c.split === "tune" && c.id === "dev-release-ids").roughPrompt,
-    cases: base.cases.filter(c => mode === "baseline" || (c.split === "tune" &&
-      (mode === "trial" || c.id === "arch-choose-store"))) };
+    warmup: tune.find(c => c.id === "dev-release-ids").roughPrompt, cases };
+  if (mode === "matcher-check") config.matcherPlan = matcherPlan;
   if (mode !== "trial") {
-    const judge = mode === "baseline" ?
+    const judge = ["baseline", "rehearsal"].includes(mode) ?
       await selectedJudge(parent, settings.trialId, calibration, items, base.casesSha256) : judges[0];
+    if (mode === "rehearsal") guard(judge === judges[0], "rehearsal_judge");
     const roles = localRoles(judge, seed);
-    config.roles = mode === "baseline" ? roles : { forge: roles.forge, answer: roles.answer, questions: roles.questions };
+    config.roles = roles;
     config.trialId = settings.trialId;
     config.systemPrompt = SYSTEM_PROMPT;
     config.maxRetries = maxRetries;
@@ -70,21 +79,24 @@ export async function runLocal(settings, base, root, hostOverride) {
   }
   const journal = openJournal(parent, config, resume);
   console.log(config.data, "evals/runs/" + journal.runId);
-  const session = { pins, host, journal, warmup: { prompt: config.warmup, save: journal.saveWarmup } };
+  const session = { pins, host, journal, quiet: true, warmup: { prompt: config.warmup, save: journal.saveWarmup } };
   const pause = () => { session.paused = true; };
   process.on("SIGINT", pause);
   try {
     const summary = mode === "trial" ? await trial(session, items, seed) :
-      mode === "check" ? await check(session, config.roles, config.cases[0]) : await baseline(session, config);
+      mode === "check" ? await check(session, config.roles, config.cases[0]) :
+      mode === "matcher-check" ? await matcherCheck(session, config) : await baseline(session, config);
     guard(sha(await host.inspect()) === sha(pins), "digest_changed");
     journal.finish(summary);
     if (mode === "trial") {
-      console.table(summary.scores);
-      console.log("Selected judge", summary.winner ?? "none");
+      console.log(JSON.stringify({ runId: journal.runId, winner: summary.winner, scores: summary.scores }));
     } else if (mode === "check") console.log(summary.usage, summary.failures);
+    else if (mode === "matcher-check" || mode === "rehearsal") console.log(JSON.stringify({ runId: journal.runId, ...summary }));
     return { runId: journal.runId, summary, local: true,
       failed: mode === "trial" ? !summary.winner : mode === "check" ? !!summary.failures.length :
-        !!(summary.stopped || summary.cohorts.all.incomplete.length) };
+        mode === "matcher-check" ? !summary.passed : mode === "rehearsal" ?
+          !!(summary.stopped || summary.comparisonsCB !== cases.length) :
+          !!(summary.stopped || summary.cohorts.all.incomplete.length) };
   } finally {
     journal.close();
     process.off("SIGINT", pause);

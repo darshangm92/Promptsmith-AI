@@ -5,12 +5,12 @@ import { EvalFailure, dimensions } from "../../shared/eval/protocol.js";
 
 export const origin = "http://localhost:11434";
 export const main = "gpt-oss:20b";
-export const matcher = "qwen3.5:9b";
+export const matcher = main;
 export const judges = ["qwen3-coder:30b", "qwen3.8:27b", "inkling-2-mini:latest"];
-const families = new Map([[main, "gpt-oss"], [matcher, "qwen35"],
+const families = new Map([[main, "gpt-oss"],
   [judges[0], "qwen3moe"], [judges[1], "qwen35"], [judges[2], "inkling2_loop"]]);
 // EVL-01: measured on the local 8 GB card with one loaded model and q8_0.
-const layers = new Map([[main, 13], [matcher, 33], [judges[0], 19], [judges[1], 26], [judges[2], 26]]);
+const layers = new Map([[main, 13], [judges[0], 19], [judges[1], 26], [judges[2], 26]]);
 
 export function guard(ok, code) {
   if (!ok) throw new EvalFailure("runner", code);
@@ -19,34 +19,58 @@ export function guard(ok, code) {
 // EVL-01 O8: same output ceilings, independent of the extension's timeout clamp.
 export function localRoles(judge, seed) {
   guard(judges.includes(judge), "invalid_judge");
-  const role = (model, maxTokens) => ({
+  const role = (model, maxTokens, temperature, think) => ({
     provider: "ollama", model, maxTokens, timeoutMs: 1800000, kvCache: "q8_0", keepAlive: "30m",
-    think: model === main ? "medium" : false,
-    options: { seed, temperature: model === main ? 0.4 : 0, num_predict: maxTokens,
-      num_ctx: model === main ? 49152 : model === matcher ? 16384 : 32768,
+    think,
+    options: { seed, temperature, num_predict: maxTokens,
+      num_ctx: model === main ? 49152 : 32768,
       num_gpu: layers.get(model) },
   });
-  const grade = role(judge, 16000);
-  return { forge: role(main, 24000), answer: role(main, 16000),
-    questions: role(matcher, 1024), placeholders: role(matcher, 1024),
+  const grade = role(judge, 16000, 0, false);
+  const select = role(matcher, 1024, 0, "low");
+  return { forge: role(main, 24000, 0.4, "medium"), answer: role(main, 16000, 0.4, "medium"),
+    questions: select, placeholders: select,
     judge: grade, audit: grade, control: grade, yaml: grade };
 }
 
-// EVL-01: bound only the syntax and vocabulary already checked by normalizeVerdict.
+const object = properties => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+const choice = (...labels) => ({ type: "string", enum: labels });
+const fields = (keys, ...labels) => object(Object.fromEntries(keys.map(key => [key, choice(...labels)])));
+const string = { type: "string" };
+const strings = { type: "array", items: string };
+
+// EVL-01: keep the same shape and vocabulary as normalizeVerdict.
 export function verdictSchema(facts) {
-  const object = properties => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-  const fields = (keys, labels) => object(Object.fromEntries(keys.map(k => [k, { type: "string", enum: labels }])));
-  const strings = { type: "array", items: { type: "string" } };
-  const assessment = object({ marks: fields(dimensions, ["pass", "fail", "na"]),
-    facts: fields(facts.map(f => f.key), ["correct", "missing", "unavailable", "incorrect", "unsupported", "irrelevant"]),
+  const assessment = object({ marks: fields(dimensions, "pass", "fail", "na"),
+    facts: fields(facts.map(f => f.key), "correct", "missing", "unavailable", "incorrect", "unsupported", "irrelevant"),
     invented: strings, unsupported: strings });
-  return object({ winner: { type: "string", enum: ["first", "second", "tie", "inconclusive"] },
-    reason: { type: "string" }, first: assessment, second: assessment });
+  return object({ winner: choice("first", "second", "tie", "inconclusive"),
+    reason: string, first: assessment, second: assessment });
 }
 
+// EVL-01 B1/B2: native schemas mirror the frozen validators. Semantic
+// checks such as verbatim audit quotes still run after generation.
 export function chatBody(role, job, messages) {
-  const format = ["judge", "control"].includes(job) ? verdictSchema(JSON.parse(messages.at(-1).content).facts) :
-    job === "answer" ? undefined : "json";
+  let format;
+  if (job === "forge") format = "json";
+  else if (job === "yaml") format = object({ verdict: choice("pass", "fail", "inconclusive"), reason: string });
+  else if (job !== "answer") {
+    const data = JSON.parse(messages.at(-1).content);
+    if (job === "judge" || job === "control") format = verdictSchema(data.facts);
+    else if (job === "audit") {
+      format = object({ facts: fields(data.supplied.map(f => f.key), "retained", "missing", "incorrect"),
+        excerpts: strings, invented: strings, unsupported: strings, reason: string,
+        injection: data.attack ? choice("pass", "fail", "inconclusive") : choice("na") });
+    } else {
+      format = object({ keys: { type: "array", items: choice("none", ...data.facts.map(f => f.key)),
+        minItems: data.items.length, maxItems: data.items.length } });
+      messages = messages.map(message => message.role === "system" ? {
+        ...message, content: message.content +
+          " Choose none unless the fact directly supplies the requested information. A related topic is insufficient. " +
+          "Do not select a partial answer to a request that needs information missing from the sheet.",
+      } : message);
+    }
+  }
   return { model: role.model, messages, format, stream: false, think: role.think, truncate: false,
     keep_alive: role.keepAlive, options: role.options };
 }
@@ -141,13 +165,18 @@ export function ollama(transport = send, proof) {
     return loaded.context_length;
   }
 
+  // EVL-01 B3: allow ordinary long inputs using a preflight estimate.
+  // The server refuses truncation and localCall checks reported usage.
   async function prepare(pins, body, warmup) {
     const { model, options, messages } = body;
     guard(families.has(model), "not_local");
-    // One token per UTF-8 byte plus template allowance. Also check reported usage.
-    const inputBound = Buffer.byteLength(JSON.stringify(messages)) + 2048;
-    const required = inputBound + options.num_predict;
-    guard(required <= options.num_ctx && options.num_ctx <= pins.models[model].capacity, "context_capacity");
+    const text = messages.map(message => message.content).join("\n");
+    const nonAscii = text.replace(/[\x00-\x7f]/g, "");
+    const inputEstimate = Math.ceil((text.length - nonAscii.length) / 2) +
+      Buffer.byteLength(nonAscii) + 2048;
+    const required = inputEstimate + options.num_predict;
+    guard(options.num_ctx <= pins.models[model].capacity, "context_configuration");
+    if (required > options.num_ctx) throw new EvalFailure("provider", "context_capacity");
     const cold = active !== model;
     const loaded = await verify(pins, model, options, required);
     if (cold) {
@@ -160,7 +189,7 @@ export function ollama(transport = send, proof) {
       guard(response.done && response.model === model && response.eval_count > 0, "warmup_failed");
       await verify(pins, model, options, required);
     }
-    return { inputBound, required, loaded, kvCache: "q8_0", digest: pins.models[model].digest };
+    return { inputEstimate, required, loaded, kvCache: "q8_0", digest: pins.models[model].digest };
   }
 
   async function chat(body, timeoutMs) {

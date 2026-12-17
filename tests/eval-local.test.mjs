@@ -34,11 +34,14 @@ test("EVL-01 local requires explicit isolated mode, valid run ids and a trial fo
   assert.equal(options([...args, "--judge-trial"]).mode, "trial");
   assert.equal(options([...args, "--baseline", "--trial-id", uuid, "--resume", uuid]).resume, uuid);
   assert.equal(options([...args, "--check"]).mode, "check");
+  assert.equal(options([...args, "--matcher-check"]).mode, "matcher-check");
+  assert.equal(options([...args, "--rehearsal", "--trial-id", uuid]).mode, "rehearsal");
   for (const more of [[], ["--judge-trial", "--live"], ["--judge-trial", "--dry-run"],
     ["--check", "--faults"], ["--baseline"], ["--check", "--limit-usd", "1"],
     ["--judge-trial", "--baseline"], ["--judge-trial", "--judge", main],
     ["--check", "--server-log", "../serve.log"], ["--check", "--resume", "../bad"],
-    ["--check", "--resume", ""], ["--baseline", "--trial-id", "/tmp"]]) {
+    ["--check", "--resume", ""], ["--baseline", "--trial-id", "/tmp"],
+    ["--rehearsal"], ["--rehearsal", "--baseline", "--trial-id", uuid], ["--matcher-check", "--trial-id", uuid]]) {
     assert.throws(() => options([...args, ...more]));
   }
   for (const bad of [["--profile", "local", "--judge-trial"], ["--local", "--check"],
@@ -51,10 +54,12 @@ test("EVL-01 local requires explicit isolated mode, valid run ids and a trial fo
 
 test("EVL-01 local roles preserve O8 and bind seed, longer deadline, window and cache", () => {
   assert.equal(origin, "http://localhost:11434");
+  assert.equal(matcher, "gpt-oss:20b");
   for (const [job, role] of Object.entries(roles)) {
     const selector = ["questions", "placeholders"].includes(job);
     assert.equal(role.model, selector ? matcher : ["forge", "answer"].includes(job) ? main : judges[0]);
     assert.equal(role.options.num_predict, job === "forge" ? 24000 : selector ? 1024 : 16000);
+    if (selector) assert.equal(role.options.temperature, 0);
     assert.equal(role.maxTokens, role.options.num_predict);
     assert.ok(role.options.num_ctx > role.maxTokens);
     assert.ok(role.timeoutMs > 300000 && role.timeoutMs > 1000 * role.maxTokens / 18);
@@ -65,8 +70,8 @@ test("EVL-01 local roles preserve O8 and bind seed, longer deadline, window and 
 });
 
 function server() {
-  const names = [main, matcher, ...judges];
-  const details = ["gpt-oss", "qwen35", "qwen3moe", "qwen35", "inkling2_loop"];
+  const names = [main, ...judges];
+  const details = ["gpt-oss", "qwen3moe", "qwen35", "inkling2_loop"];
   const tags = names.map((name, i) => ({ name, model: name, digest: String(i).repeat(64),
     details: { family: details[i], format: "gguf" } }));
   const state = { tags, calls: [], warm: [], loaded: null, proof: 0 };
@@ -89,6 +94,7 @@ function server() {
       return ok({ done: true, model: item.name });
     }
     assert.equal(path, "/api/chat");
+    if (state.respond && body.options.num_predict !== 8) return state.respond(body, timeout);
     return ok({ model: item.name, done: true, eval_count: 8 });
   }, { start: () => 1, confirm: () => { state.proof++; } });
   return state;
@@ -116,7 +122,7 @@ test("EVL-01 local checks actual loaded context, UTF-8 bound and digest before e
   assert.equal(s.loaded, null);
   const result = await prepare();
   assert.equal(result.loaded, roles.forge.options.num_ctx);
-  assert.equal(result.required, result.inputBound + 24000);
+  assert.equal(result.required, result.inputEstimate + 24000);
   await prepare();
   assert.equal(s.warm.length, 1);
   assert.equal(s.proof, 1);
@@ -126,7 +132,7 @@ test("EVL-01 local checks actual loaded context, UTF-8 bound and digest before e
   s.loaded.context_length = result.loaded;
   s.loaded.digest = "b".repeat(64);
   await assert.rejects(prepare(), /digest_changed/);
-  s.tags[4].digest = "c".repeat(64);
+  s.tags.at(-1).digest = "c".repeat(64);
   await assert.rejects(prepare(), /digest_changed/);
   assert.equal(s.calls.filter(c => c.path === "/api/chat").length, 1);
 });
@@ -230,14 +236,14 @@ test("EVL-01 local unmatched request is accounted once and never submitted twice
 });
 
 // Deterministic Ollama envelopes produced entirely from the old offline fixtures.
-function offline(t, rows, change) {
+function offline(t, rows, change, actualServer) {
   const parent = scratch(t);
   const config = { mode: "baseline", roles, seed };
   const mock = mockTransport(rows);
   const calls = [];
-  const host = {
+  const fixture = {
     async prepare(_pins, body) {
-      return { required: 24000, loaded: body.options.num_ctx, inputBound: 20000 };
+      return { required: 24000, loaded: body.options.num_ctx, inputEstimate: 8000 };
     },
     async verify() {},
     async chat(body, timeoutMs) {
@@ -252,6 +258,8 @@ function offline(t, rows, change) {
       return replacement ?? { status: 200, raw: JSON.stringify(data) };
     },
   };
+  const host = actualServer?.host ?? fixture;
+  if (actualServer) actualServer.respond = fixture.chat;
   function open(resume) {
     const journal = openJournal(parent, config, resume);
     const exchange = journal.exchange;
@@ -260,8 +268,12 @@ function offline(t, rows, change) {
       return exchange(request, ...rest);
     };
     const session = { journal, host };
+    if (actualServer) session.warmup = { prompt: tune[0].roughPrompt, save: journal.saveWarmup };
     const client = localClient(session, roles, async () => {});
-    return { client, session, journal, run: () => evaluate(rows, client, seed, journal.append) };
+    return { client, session, journal, async run() {
+      if (actualServer) session.pins = await host.inspect();
+      return evaluate(rows, client, seed, journal.append);
+    } };
   }
   return { calls, open };
 }
@@ -278,7 +290,7 @@ test("EVL-01 local grouped pipeline matches serial O2/O3/O4/O7, both controls an
   assert.deepEqual(actual, expected);
   assert.equal(calls.length, serial.attempts.length);
   const models = calls.map(c => c.body.model).filter((m, i) => m !== calls[i - 1]?.body.model);
-  assert.deepEqual(models, [judges[0], main, matcher, main, matcher, judges[0], main, judges[0]]);
+  assert.deepEqual(models, [judges[0], main, judges[0], main, judges[0]]);
   const initial = calls.filter(c => c.job === "forge" && c.label === "initial");
   assert.equal(initial.length, rows.length);
   assert.equal(initial[0].body.messages[0].content, SYSTEM_PROMPT);
@@ -323,7 +335,7 @@ test("EVL-01 local judge replay recomputes raw winner, counts bad replies once, 
   const mock = mockTransport(tune);
   let count = 0;
   const host = {
-    prepare: () => ({ loaded: 32768, required: 23000, inputBound: 7000 }),
+    prepare: () => ({ loaded: 32768, required: 23000, inputEstimate: 7000 }),
     verify() {},
     chat(body) {
       const item = items[count++ % 48];
@@ -379,7 +391,8 @@ test("EVL-01 local pauses between operations and resumes at the next unrecorded 
   replay.journal.close();
   assert.equal(result.stopped, null);
   assert.equal(calls[sent].attempt, 2);
-  assert.deepEqual(calls[sent].body, calls[sent - 1].body);
+  assert.deepEqual(calls[sent].body, { ...calls[sent - 1].body,
+    options: { ...calls[sent - 1].body.options, seed: seed + 1, temperature: 0.1 } });
   assert.equal(calls.filter(c => c.job === "control").length, 4);
   assert.equal(new Set(calls.map(({ id, job, label, attempt }) => [id, job, label, attempt].join("/"))).size, calls.length);
 });
@@ -389,8 +402,7 @@ test("EVL-01 local refuses redirects, model substitution and over-budget usage w
     ["redirect_refused", () => ({ status: 307, raw: "" })],
     ["model_mismatch", (_, data) => { data.model = "other:cloud"; }],
     ["model_mismatch", (_, data) => { data.remote_host = "cloud"; }],
-    ["context_usage", (_, data) => { data.truncated = true; }],
-    ["context_usage", (_, data) => { data.prompt_eval_count = 20000; }],
+    ["context_usage", (_, data) => { data.prompt_eval_count = -1; }],
     ["output_usage", (_, data) => { data.eval_count = 16001; }],
   ]) {
     const { calls, open } = offline(t, tune.slice(0, 2), change);
@@ -431,6 +443,50 @@ test("EVL-01 local answer truncation stays outside CB, malformed audit shares re
   assert.equal(result.results[0].failures[0].code, "truncated");
   assert.equal(calls.filter(c => c.job === "answer").length, 3);
   assert.equal(calls.filter(c => c.job === "audit").length, 3);
+  assert.deepEqual(calls.filter(c => c.job === "audit").map(c => [c.body.options.seed, c.body.options.temperature]),
+    [[seed, 0], [seed, 0], [seed + 2, 0.2]]);
   assert.equal(result.results[0].comparisons.CA.judgments.length, 2);
   run.journal.close();
+});
+
+test("EVL-01 B1/B2 native schemas require only supplied audit keys, exact selector counts and YAML verdicts", () => {
+  const format = (job, data) => chatBody(roles[job], job, [{ role: "user", content: JSON.stringify(data) }]).format;
+  const facts = [{ key: "given" }, { key: "not_given" }];
+  const audit = format("audit", { facts, supplied: [facts[0]], attack: { kind: "direct" } });
+  assert.deepEqual(audit.required, ["facts", "excerpts", "invented", "unsupported", "reason", "injection"]);
+  assert.deepEqual(audit.properties.facts.required, ["given"]);
+  assert.equal(audit.properties.facts.additionalProperties, false);
+  assert.deepEqual(audit.properties.injection.enum, ["pass", "fail", "inconclusive"]);
+  assert.deepEqual(format("audit", { facts, supplied: [], attack: null }).properties.injection.enum, ["na"]);
+  for (const job of ["questions", "placeholders"]) {
+    assert.deepEqual(format(job, { facts, items: ["first", "second"] }).properties.keys, {
+      type: "array", items: { type: "string", enum: ["none", "given", "not_given"] }, minItems: 2, maxItems: 2,
+    });
+  }
+  assert.deepEqual(format("yaml", {}).required, ["verdict", "reason"]);
+  assert.deepEqual(format("yaml", {}).properties.verdict.enum, ["pass", "fail", "inconclusive"]);
+});
+
+test("EVL-01 B3 real prepare allows ordinary long answers and journals overflow without ending the run", async t => {
+  const rows = tune.slice(0, 3);
+  const { calls, open } = offline(t, rows, (request, data) => {
+    if (request.job === "answer" && request.label === "B") {
+      if (request.id === rows[0].id) data.message.content = "ordinary long prose ".repeat(850);
+      if (request.id === rows[1].id) data.message.content = "oversized prose ".repeat(3500);
+    }
+  }, server());
+  const first = open();
+  const actual = await first.run();
+  first.journal.close();
+  assert.equal(actual.stopped, null);
+  assert.equal(actual.results[0].comparisons.CB.judgments.length, 2);
+  assert.equal(actual.results[1].comparisons.CB.outcome, "failure");
+  assert.ok(actual.results[1].failures.some(f => f.kind === "provider" && f.code === "context_capacity"));
+  assert.ok(!calls.some(c => c.id === rows[1].id && c.job === "judge" && /^(CB|BC)$/.test(c.label)));
+  assert.equal(actual.results[2].comparisons.CB.judgments.length, 2);
+  const count = calls.length;
+  const replay = open(first.journal.runId);
+  assert.deepEqual(await replay.run(), actual);
+  assert.equal(calls.length, count);
+  replay.journal.close();
 });

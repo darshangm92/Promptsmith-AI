@@ -24,10 +24,11 @@ export function options(args) {
     profile: { type: "string" }, seed: { type: "string" }, "limit-usd": { type: "string" },
     local: { type: "boolean" }, "judge-trial": { type: "boolean" }, baseline: { type: "boolean" },
     check: { type: "boolean" }, resume: { type: "string" }, "trial-id": { type: "string" },
+    "matcher-check": { type: "boolean" }, rehearsal: { type: "boolean" },
     "server-log": { type: "string" },
   } });
   if (new Set(tokens.map(t => t.name)).size !== tokens.length) throw new Error("Duplicate argument");
-  if (values.profile === "local" || ["local", "judge-trial", "check", "baseline", "resume", "trial-id", "server-log"]
+  if (values.profile === "local" || ["local", "judge-trial", "check", "baseline", "matcher-check", "rehearsal", "resume", "trial-id", "server-log"]
     .some(k => Object.hasOwn(values, k))) return localOptions(values);
   const dryRun = !!values["dry-run"];
   const profile = values.profile ?? "balanced";

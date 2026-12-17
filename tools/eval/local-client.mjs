@@ -13,9 +13,10 @@ export function localClient(session, roles, wait = delay) {
     const { job, label, id } = context;
     const role = roles[job];
     guard(role?.provider === "ollama", "settings_drift");
+    let sampling = role;
     for (let attempt = 1; ; attempt++) {
       const event = { seq: attempts.length + 1, id, job, label, attempt, retry: false };
-      const send = messages => localCall(session, role, event, messages);
+      const send = messages => localCall(session, sampling, event, messages);
       let value, failure;
       try {
         if (job === "forge") {
@@ -40,7 +41,15 @@ export function localClient(session, roles, wait = delay) {
         if (!(err instanceof EvalFailure) || err.kind === "runner") throw err;
         event.error = { kind: err.kind, code: err.code };
         event.retry = attempt <= maxRetries && retryable(job, err);
-        if (event.retry) event.retryMs = 1000 * 2 ** (attempt - 1);
+        if (event.retry) {
+          event.retryMs = 1000 * 2 ** (attempt - 1);
+          // EVL-01: diversify rejected evaluator replies. Keep the same
+          // sampling settings after a transient transport error.
+          if (err.kind === "validation" || ["invalid_json", "schema_validation", "empty_response"].includes(err.code)) {
+            sampling = { ...role, options: { ...role.options, seed: role.options.seed + attempt,
+              temperature: role.options.temperature + attempt / 10 } };
+          }
+        }
         else failure = err;
       }
       attempts.push(event);
