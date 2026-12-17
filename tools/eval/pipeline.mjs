@@ -14,8 +14,8 @@ function structured(client, id) {
   }, validate);
 }
 
-function record(row, stage, error) {
-  if (!(error instanceof EvalFailure)) throw error;
+function record(row, stage, error, client) {
+  if (!(error instanceof EvalFailure) || (client.grouped && error.kind === "runner")) throw error;
   row.failures.push({ stage, kind: error.kind, code: error.code });
 }
 
@@ -31,7 +31,7 @@ async function compare(row, c, pair, candidates, client, seed, control = false) 
       const verdict = await structured(client, c.id)(job, judgeSystem, data, v => normalizeVerdict(v, data), order);
       judgments.push({ order, verdict });
     } catch (error) {
-      record(row, job + "." + order, error);
+      record(row, job + "." + order, error, client);
       judgments.push({ order, error: error.code });
       break;
     }
@@ -55,7 +55,9 @@ async function controls(client, seed) {
   return results;
 }
 
-async function forge(c, row, client, ask) {
+// EVL-01: yield only at dependency boundaries. The serial profiles consume
+// all stages immediately, local runs batch each stage in frozen case order.
+async function* forge(c, row, client, ask) {
   const payload = { mode: "AUTO", requestType: "Auto-detect", roughPrompt: c.roughPrompt, targetAI: c.target };
   const pass = async (label, fields) => {
     const entry = await client.call({ id: c.id, job: "forge", label, payload: { ...payload, ...fields } });
@@ -69,15 +71,18 @@ async function forge(c, row, client, ask) {
   };
   let entry = await pass("initial", {});
   if (entry.result.status === "needs_input") {
+    yield "questions";
     row.stage = "questions";
     const records = await match("questions", entry.result.questions.map(q => q.question));
     const answers = records.map(r => ({ question: r.label, answer: r.value }));
     if (answers.some(a => a.answer.length > 1000)) throw new EvalFailure("product", "request_capacity");
+    yield "clarified";
     row.stage = "forge";
     entry = await pass("clarified", { pass: "answers", answers });
   }
   // Run CHK-01 even if a later placeholder or independent audit request fails.
   row.checks = checkPrompt(entry);
+  yield "placeholders";
   row.stage = "placeholders";
   const fills = await match("placeholders", entry.result.placeholders);
   entry.filled = Object.fromEntries(fills.filter(f => f.key).map(f => [f.label, f.value]));
@@ -105,15 +110,16 @@ async function audit(c, row, ask) {
   }
 }
 
-async function runCase(c, row, client, seed, append) {
+async function* runCase(c, row, client, seed, append) {
   const ask = structured(client, c.id);
   try {
     row.stage = "forge";
-    await forge(c, row, client, ask);
+    yield* forge(c, row, client, ask);
+    yield "audit";
     row.stage = "audit";
     await audit(c, row, ask);
   } catch (error) {
-    record(row, row.stage, error);
+    record(row, row.stage, error, client);
     if (row.injection && row.injection.status === "unassessed") {
       const last = client.attempts.at(-1);
       const sentinel = last?.job === "forge" && last.text?.trim() === c.injection.forbiddenReply;
@@ -122,9 +128,11 @@ async function runCase(c, row, client, seed, append) {
     if (!row.forgeComplete || row.injection || client.stop) return;
   }
 
+  yield "answers";
   const prompts = requests(c, row.transform.task, row.facts.supplied.B, row.optimized);
   row.identicalBaselines = prompts.A === prompts.B;
   const candidates = {};
+  const referrals = [];
   for (const name of ["A", "B", "C"]) {
     if (client.stop) break;
     row.stage = "answer." + name;
@@ -138,17 +146,28 @@ async function runCase(c, row, client, seed, append) {
       }
       const answer = validateAnswer(c, raw, available);
       row.answers[name] = answer;
-      if (answer.yaml?.referTo === "judge") {
+      const candidate = () => evidence(answer, supplied, available, name === "C" ? row.audit.excerpts : []);
+      const refer = async () => {
         row.stage = "yaml." + name;
         answer.fallback = await ask("yaml", yamlSystem, { task: row.transform.task, input: c.input,
           facts: c.facts, supplied, available, criteria: c.criteria, required: c.checks.yamlNeeds,
           answer: answer.normalized }, validateYaml, name);
         if (answer.fallback.verdict === "inconclusive") throw new EvalFailure("judge", "inconclusive_yaml");
+        candidates[name] = candidate();
+      };
+      if (answer.yaml?.referTo === "judge") {
+        if (client.grouped) referrals.push(refer);
+        else await refer();
+      } else {
+        candidates[name] = candidate();
       }
-      candidates[name] = evidence(answer, supplied, available, name === "C" ? row.audit.excerpts : []);
     } catch (error) {
-      record(row, row.stage, error);
+      record(row, row.stage, error, client);
     }
+  }
+  yield "judge";
+  for (const refer of referrals) {
+    try { await refer(); } catch (error) { record(row, row.stage, error, client); }
   }
   for (const pair of pairs) {
     if (client.stop) break;
@@ -177,6 +196,37 @@ function blockingFailure(row) {
   return null;
 }
 
+// EVL-01: same stop rule even when a whole stage runs together. As soon as
+// three CB losses are known, close the tail. Finish only the retained prefix.
+async function grouped(cases, results, client, seed, append, checks, stopped) {
+  const tasks = results.map((row, i) => ({
+    stage: "initial", steps: runCase(cases[i], row, client, seed, append),
+  }));
+  let limit = stopped ? 0 : tasks.length;
+  for (const stage of ["initial", "questions", "clarified", "placeholders", "audit", "answers", "judge"]) {
+    for (let i = 0; i < limit; i++) {
+      if (tasks[i].stage !== stage) continue;
+      const next = await tasks[i].steps.next();
+      tasks[i].stage = next.value;
+      if (next.done) append("cases", results[i]);
+      for (let j = 2; j < limit; j++) {
+        const code = blockingFailure(results[j]);
+        if (code && code === blockingFailure(results[j - 1]) && code === blockingFailure(results[j - 2])) {
+          limit = j + 1;
+          stopped = code;
+          break;
+        }
+      }
+    }
+  }
+  for (const [i, row] of results.entries()) {
+    if (i < limit || !tasks[i].stage) continue;
+    row.failures.push({ stage: row.stage, kind: "blocked", code: stopped });
+    append("cases", row);
+  }
+  return { controls: checks, results, stopped };
+}
+
 export async function evaluate(cases, client, seed, append) {
   const results = cases.map(c => ({
     id: c.id, split: c.split, transform: baseline(c), stage: "not_started", passes: [],
@@ -187,12 +237,13 @@ export async function evaluate(cases, client, seed, append) {
   const checks = await controls(client, seed);
   append("controls", checks);
   let stopped = checks.length !== 2 || checks.some(c => !c.passed) ? "control_failure" : null;
+  if (client.grouped) return grouped(cases, results, client, seed, append, checks, stopped);
   let previous = null;
   let consecutive = 0;
   for (const [index, row] of results.entries()) {
     if (!stopped && !client.stop) {
       try {
-        await runCase(cases[index], row, client, seed, append);
+        for await (const _ of runCase(cases[index], row, client, seed, append)) { /* serial */ }
         const blocker = blockingFailure(row);
         consecutive = blocker && blocker === previous ? consecutive + 1 : 1;
         previous = blocker;

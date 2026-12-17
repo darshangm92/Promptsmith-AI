@@ -1,5 +1,4 @@
-// EVL-01: explicit, one-shot CLI. No implicit live mode, dotenv, model
-// discovery, resume or path supplied by a model. Run from a Git checkout.
+// EVL-01: explicit modes. Only local runs support resume.
 import { randomUUID, createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -13,6 +12,7 @@ import { scoringPolicy } from "../../shared/eval/protocol.js";
 import { createClient, scrub } from "./client.mjs";
 import { mockTransport } from "./mock.mjs";
 import { evaluate } from "./pipeline.mjs";
+import { localOptions, runLocal } from "./local.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const frozen = "68636412f67479021b53e6de5c8bc1787a06bb923c7b19c0ec936fc422885e9f";
@@ -22,12 +22,18 @@ export function options(args) {
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     "dry-run": { type: "boolean" }, live: { type: "boolean" }, faults: { type: "boolean" },
     profile: { type: "string" }, seed: { type: "string" }, "limit-usd": { type: "string" },
+    local: { type: "boolean" }, "judge-trial": { type: "boolean" }, baseline: { type: "boolean" },
+    check: { type: "boolean" }, resume: { type: "string" }, "trial-id": { type: "string" },
+    "server-log": { type: "string" },
   } });
+  if (new Set(tokens.map(t => t.name)).size !== tokens.length) throw new Error("Duplicate argument");
+  if (values.profile === "local" || ["local", "judge-trial", "check", "baseline", "resume", "trial-id", "server-log"]
+    .some(k => Object.hasOwn(values, k))) return localOptions(values);
   const dryRun = !!values["dry-run"];
   const profile = values.profile ?? "balanced";
   const limit = values["limit-usd"];
   const seed = values.seed ?? "20261216";
-  if (new Set(tokens.map(t => t.name)).size !== tokens.length || dryRun === !!values.live ||
+  if (dryRun === !!values.live ||
       !/^\d{1,10}$/.test(seed) || (dryRun && limit !== undefined) ||
       (!dryRun && (values.faults || !values.profile || !/^\d{1,6}(\.\d{1,6})?$/.test(limit) || Number(limit) <= 0))) {
     throw new Error("Invalid evaluation arguments");
@@ -105,8 +111,12 @@ export async function run(args) {
   const source = readFileSync(join(root, "evals/cases.json"), "utf8");
   if (digest(source.replaceAll("\r\n", "\n")) !== frozen) throw new Error("Case version mismatch");
   const cases = JSON.parse(source);
-  const credentials = settings.dryRun ? {} : liveKeys();
   const git = args => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  if (settings.profile === "local") return runLocal(settings, {
+    commit: git(["rev-parse", "HEAD"]), dirty: !!git(["status", "--porcelain"]), node: process.version,
+    casesSha256: digest(source), promptSha256: digest(SYSTEM_PROMPT), cases,
+  }, root);
+  const credentials = settings.dryRun ? {} : liveKeys();
   const config = { ...settings, scoringPolicy, runId: randomUUID(), started: new Date().toISOString(), node: process.version,
     data: settings.dryRun ? "MOCK ONLY - no evidence of LYRA quality" : "LIVE",
     commit: git(["rev-parse", "HEAD"]), dirty: !!git(["status", "--porcelain"]),
@@ -130,9 +140,12 @@ export async function run(args) {
 
 if (import.meta.main) {
   try {
-    const { summary } = await run(process.argv.slice(2));
-    if (summary.stopped || summary.cohorts.all.incomplete.length) process.exitCode = 2;
-  } catch {
+    const { summary, local, failed } = await run(process.argv.slice(2));
+    if (local && summary.cohorts) printSummary(summary);
+    if (local ? failed : summary.stopped || summary.cohorts.all.incomplete.length) process.exitCode = 2;
+  } catch (e) {
+    if (e.kind === "runner") console.error("Stopped:", e.code);
+    if (process.argv.includes("--local")) console.error("Local usage: npm run eval -- --profile local --local --judge-trial");
     console.error("Evaluation could not run. Check arguments, frozen cases, Git, output access and live environment if applicable.");
     console.error("Offline usage: npm run eval -- --dry-run [--faults] [--profile balanced] [--seed 42]");
     process.exitCode = 1;

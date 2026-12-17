@@ -48,9 +48,10 @@ function readUsage(data, provider) {
 function memoryChrome(role) {
   const entries = {
     [STORE.SETTINGS]: { provider: role.provider, model: role.model, reasoningEffort: role.reasoningEffort,
-      advanced: { ...DEFAULT_SETTINGS.advanced, timeoutMs: role.timeoutMs } },
+      advanced: { ...DEFAULT_SETTINGS.advanced, timeoutMs: role.timeoutMs,
+        ...(role.provider === "ollama" ? { maxTokens: role.maxTokens } : {}) } },
     // Real credentials never enter the emulated extension or the replayable request.
-    [STORE.KEYS]: { [role.provider]: "unused" },
+    [STORE.KEYS]: role.provider === "ollama" ? {} : { [role.provider]: "unused" },
   };
   return { storage: {
     local: { get: async keys => Object.fromEntries([keys].flat().map(k => [k, entries[k]])) },
@@ -68,7 +69,7 @@ function inspectForge(raw) {
 }
 
 // EVL-01 B1: one complete block only. No extraction, JSON repair or defaults.
-function structuredReply(text, event, validate) {
+export function structuredReply(text, event, validate) {
   const { normalized, fenced } = normalizeAnswer(text);
   if (fenced) event.formatViolations = ["outer_fence"];
   const json = fenced ? normalized : text;
@@ -89,6 +90,54 @@ function build(role, job, system, user) {
     { cfg, limits: { maxTokens: role.maxTokens, reasoningMaxTokens: role.maxTokens } });
   delete req.body.fallbacks;
   return req.body;
+}
+
+// EVL-01 B1: two retries shared by transient and malformed evaluator responses.
+export function retryable(job, error) {
+  const malformed = structuredJob(job) &&
+    (error.kind === "validation" || (error.kind === "provider" &&
+      ["invalid_json", "schema_validation", "empty_response"].includes(error.code)));
+  return malformed || (error.kind === "provider" && transient.has(error.code));
+}
+
+// EVL-01: only replace the two globals while the shipping job is running.
+export async function forge(context, event, role, post) {
+  const { chrome, fetch } = globalThis;
+  let cause;
+  globalThis.chrome = memoryChrome(role);
+  globalThis.fetch = async (url, init) => {
+    try {
+      if (url !== getProvider(role.provider).endpoint || init.method !== "POST") throw new EvalFailure("runner", "unexpected_endpoint");
+      return await post(JSON.parse(init.body), context, event, role);
+    } catch (err) {
+      cause = err;
+      throw err;
+    }
+  };
+  try {
+    const entry = await runOptimize(context.payload);
+    event.normalized = entry.result;
+    verifyForge(inspectForge(event.text), entry.result);
+    return entry;
+  } catch (err) {
+    if (cause) throw cause;
+    if (err instanceof EvalFailure) {
+      if (err.kind === "validation") throw new EvalFailure("product", err.code);
+      throw err;
+    }
+    if (err.status === 422) {
+      const parsed = inspectForge(event.text);
+      if (context.payload.pass === "answers" && parsed.status === "needs_input") {
+        throw new EvalFailure("product", "repeated_questions");
+      }
+      throw new EvalFailure("product", "schema_validation");
+    }
+    throw err;
+  } finally {
+    if (chrome === undefined) delete globalThis.chrome;
+    else globalThis.chrome = chrome;
+    globalThis.fetch = fetch;
+  }
 }
 
 export function createClient({ config, append, mock, credentials, wait = delay }) {
@@ -191,46 +240,6 @@ export function createClient({ config, append, mock, credentials, wait = delay }
     return event.text;
   }
 
-  // EVL-01: only replace the two globals while the shipping job is running.
-  async function forge(context, event, role) {
-    const { chrome, fetch } = globalThis;
-    let cause;
-    globalThis.chrome = memoryChrome(role);
-    globalThis.fetch = async (url, init) => {
-      try {
-        if (url !== getProvider(role.provider).endpoint || init.method !== "POST") throw new EvalFailure("runner", "unexpected_endpoint");
-        return await post(JSON.parse(init.body), context, event, role);
-      } catch (err) {
-        cause = err;
-        throw err;
-      }
-    };
-    try {
-      const entry = await runOptimize(context.payload);
-      event.normalized = entry.result;
-      verifyForge(inspectForge(event.text), entry.result);
-      return entry;
-    } catch (err) {
-      if (cause) throw cause;
-      if (err instanceof EvalFailure) {
-        if (err.kind === "validation") throw new EvalFailure("product", err.code);
-        throw err;
-      }
-      if (err.status === 422) {
-        const parsed = inspectForge(event.text);
-        if (context.payload.pass === "answers" && parsed.status === "needs_input") {
-          throw new EvalFailure("product", "repeated_questions");
-        }
-        throw new EvalFailure("product", "schema_validation");
-      }
-      throw err;
-    } finally {
-      if (chrome === undefined) delete globalThis.chrome;
-      else globalThis.chrome = chrome;
-      globalThis.fetch = fetch;
-    }
-  }
-
   async function call(context, validate) {
     const { job, id, label } = context;
     if (stop) throw stop;
@@ -241,7 +250,7 @@ export function createClient({ config, append, mock, credentials, wait = delay }
       if (attempt > 1) event.retryReason = attempts.at(-1).error;
       let retry = false;
       try {
-        if (job === "forge") return await forge(context, event, role);
+        if (job === "forge") return await forge(context, event, role, post);
         const body = build(role, job, context.system, context.user);
         const text = await post(body, context, event, role);
         const value = job === "answer" ? text : structuredReply(text, event, validate);
@@ -252,10 +261,7 @@ export function createClient({ config, append, mock, credentials, wait = delay }
         event.error = { kind: error.kind, code: error.code };
         // EVL-01 B1: share the two retries across transport and malformed
         // evaluator replies. Never resample an answer or a valid judgment.
-        const malformed = structuredJob(job) &&
-          (error.kind === "validation" || (error.kind === "provider" &&
-            ["invalid_json", "schema_validation", "empty_response"].includes(error.code)));
-        retry = (malformed || (error.kind === "provider" && transient.has(error.code))) &&
+        retry = retryable(job, error) &&
           attempt <= maxRetries && (event.retryAfterMs ?? 0) <= 30000;
         if (["budget", "runner"].includes(error.kind) ||
             (!dryRun && ["authentication", "quota", "model_mismatch", "model_unavailable"].includes(error.code))) stop = error;

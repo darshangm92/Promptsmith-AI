@@ -1,0 +1,54 @@
+// EVL-01: keep local requests completely separate from the paid client.
+// Reuse production Auto and the reviewed validation and retry policy.
+import { setTimeout as delay } from "node:timers/promises";
+import { EvalFailure } from "../../shared/eval/protocol.js";
+import { maxRetries } from "../../shared/eval/cost.js";
+import { forge, structuredReply, retryable } from "./client.mjs";
+import { guard } from "./ollama.mjs";
+import { localCall } from "./local-call.mjs";
+
+export function localClient(session, roles, wait = delay) {
+  const attempts = [];
+  async function call(context, validate) {
+    const { job, label, id } = context;
+    const role = roles[job];
+    guard(role?.provider === "ollama", "settings_drift");
+    for (let attempt = 1; ; attempt++) {
+      const event = { seq: attempts.length + 1, id, job, label, attempt, retry: false };
+      const send = messages => localCall(session, role, event, messages);
+      let value, failure;
+      try {
+        if (job === "forge") {
+          if (context.payload.answers?.some(a => a.question.length > 600 || a.answer.length > 1000)) {
+            throw new EvalFailure("product", "request_capacity");
+          }
+          value = await forge(context, event, role, async body => {
+            guard(body.model === role.model && body.max_tokens === role.maxTokens &&
+              body.temperature === role.options.temperature && body.response_format?.type === "json_object" &&
+              !event.model, "settings_drift");
+            const content = await send(body.messages);
+            return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }],
+              usage: { prompt_tokens: event.usage.input, completion_tokens: event.usage.output } }));
+          });
+        } else {
+          const messages = context.system ? [{ role: "system", content: context.system }] : [];
+          const text = await send([...messages, { role: "user", content: context.user }]);
+          value = job === "answer" ? text : structuredReply(text, event, validate);
+          event.normalized = value;
+        }
+      } catch (err) {
+        if (!(err instanceof EvalFailure) || err.kind === "runner") throw err;
+        event.error = { kind: err.kind, code: err.code };
+        event.retry = attempt <= maxRetries && retryable(job, err);
+        if (event.retry) event.retryMs = 1000 * 2 ** (attempt - 1);
+        else failure = err;
+      }
+      attempts.push(event);
+      session.journal.append("attempts", event);
+      if (failure) throw failure;
+      if (!event.retry) return value;
+      if (!session.journal.replaying) await wait(event.retryMs);
+    }
+  }
+  return { call, attempts, grouped: true, heldUsd: 0 };
+}
