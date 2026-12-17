@@ -1,19 +1,19 @@
 # PromptSmith AI
 
-**Forge precision prompts.** PromptSmith AI is a Chrome side-panel extension that turns a rough idea into a prompt that gets a great answer the first time. It is built for software teams (developers, SDETs and engineering managers) who write prompts for ChatGPT, Claude, Gemini and coding agents (GitHub Copilot, Cursor, Claude Code) every day.
+**Forge precision prompts.** PromptSmith AI 1.2.0 is a Chrome side-panel extension for drafting prompts for ChatGPT, Claude, Gemini and coding agents. Choose the provider that rewrites your request and the target AI you plan to use. These can be different.
 
-You bring your own API key. **Groq's free tier is enough to start**, and nothing is sent anywhere except the request you make.
+Bring your own provider key or use Ollama locally. The panel checks for details you may want to review. Whether the rewritten prompt gets a better answer remains unproven.
 
 <table>
   <tr>
-    <td><img src="docs/guide/images/04-forge-top.png" alt="Forge tab with a rough prompt, Prompt health and role templates" width="260"></td>
-    <td><img src="docs/guide/images/13-result-top.png" alt="Result tab with a before and after score and the optimized prompt" width="260"></td>
+    <td><img src="docs/guide/images/04-forge-top.png" alt="Forge tab with a rough prompt, drafting tips and a detail count" width="260"></td>
+    <td><img src="docs/guide/images/13-result-top.png" alt="Result tab with a highlighted placeholder in the optimized prompt" width="260"></td>
     <td><img src="docs/guide/images/16-library.png" alt="Library tab with saved prompts" width="260"></td>
   </tr>
   <tr>
-    <td align="center"><b>Forge</b>: write roughly or pick a template</td>
-    <td align="center"><b>Result</b>: before and after, ready to copy</td>
-    <td align="center"><b>Library</b>: every prompt you forged</td>
+    <td align="center"><b>Forge</b> a draft</td>
+    <td align="center">Review the <b>Result</b></td>
+    <td align="center">Reopen from the <b>Library</b></td>
   </tr>
 </table>
 
@@ -39,7 +39,7 @@ You bring your own API key. **Groq's free tier is enough to start**, and nothing
 
 PromptSmith AI isn't on the Chrome Web Store yet. You install it from this repository as an "unpacked" extension, which takes about two minutes.
 
-**You need:** Google Chrome 116 or newer. Microsoft Edge, Brave and other Chromium browsers work the same way.
+Use Google Chrome 116 or newer. The extension loads directly from the project folder.
 
 ### 1. Download the code
 
@@ -62,9 +62,9 @@ git clone https://github.com/darshangm92/Promptsmith-AI.git
 4. Click the puzzle-piece icon in the toolbar and **pin** PromptSmith AI.
 5. Click its icon, or press **Alt+Shift+P**, to open the side panel.
 
-### 3. Add a free Groq key
+### 3. Configure an engine
 
-1. Create a key at [console.groq.com/keys](https://console.groq.com/keys) (free account).
+1. For the default Groq engine, create a key at [console.groq.com/keys](https://console.groq.com/keys). For other choices, including local use without a key, see below.
 2. In the panel, open **Settings**, paste the key into **Groq API key** and click **Save**.
 3. PromptSmith tests the key straight away and loads your model list. The pill in the header turns green.
 
@@ -83,7 +83,7 @@ That's it. Go to the **Forge** tab, type something rough like *"write playwright
 
 ### Updating
 
-Download the new ZIP (or run `git pull` in the folder) and replace the old files. Then click the **reload** icon on the PromptSmith AI card in `chrome://extensions` and reopen the panel. Your keys, settings and Library are kept.
+Download the new ZIP (or run `git pull` in the folder) and replace the old files. Then click the **reload** icon on the PromptSmith AI card in `chrome://extensions` and reopen the panel. Keep the same folder and Chrome profile to retain local settings and saved entries. Prompts saved in 1.1 still open, copy and refine.
 
 ### Uninstalling
 
@@ -91,29 +91,46 @@ Click **Remove** on the PromptSmith AI card in `chrome://extensions`. This delet
 
 ## Quick tour
 
-1. **Forge.** Type a rough prompt, or pick a Quick start template and type over the selected `[bracket]`. Choose the target AI and mode, then press **Forge prompt** or **Ctrl+Enter**. A stepper shows Lyra working through Diagnose, Slot, Build and Verify.
-2. **Answer (Detail mode).** If Lyra needs details, click a suggestion chip or type an answer, then **Continue forging**. **Use defaults** skips the questions.
-3. **Fill placeholders.** Anything Lyra couldn't know is marked like `[APP URL]` instead of being made up. Type the real values under **Fill the placeholders** and click **Apply to prompt**.
-4. **Use it.** **Copy**; **Insert in page** (into the chat box of the current tab); **Open in ▾** (opens ChatGPT, Claude, Gemini and others, and pre-fills the box); or **Download** as Markdown. PromptSmith never presses send for you.
-5. **Refine or test.** Click a refinement chip ("Make it shorter", "Add edge cases", …) or type your own change. **Run test drive** compares answers from the optimized prompt and your original.
-6. **Library.** Search, star, copy or delete past prompts. Click one to open it again.
-
-**Grab from a page:** use **From page** on the Forge tab, or right-click selected text (or a text box) and pick **Forge with PromptSmith AI**.
+1. **Draft in Forge.** Type a request, pick a Quick start template or use **From page** to grab selected text. You can also right-click a selection and choose **Forge with PromptSmith AI**.
+2. **Choose a target and mode.** Use **Change** above **Forge prompt** to reach Forge settings. Basic requests defaults, Detail allows up to three questions and Auto lets Lyra choose. Press **Forge prompt** or **Ctrl+Enter**.
+3. **Answer questions if asked.** Select suggestions or type answers, then choose **Continue forging**. **Use defaults** starts a new Basic request without your answers. Both paths make another provider request.
+4. **Review the result.** Compare the prompt to your request with **Show my original**. Read **Checks**, enter missing values under **Fill the placeholders** and choose **Apply to prompt**. Review the updated findings before sharing.
+5. **Use the prompt.** Copy it, insert it into the active page, open a chat site or download Markdown. Review the text before sending. Use **Refine** to request a change or **Test drive** to try it on your current engine.
 
 ## Features
 
-- **One box, one button.** Type roughly, press Forge or Ctrl+Enter.
-- **Lyra optimizer.** The optimizer is **Lyra**, which follows the **LYRA v3** method: Diagnose → Slot (CO-STAR) → Build → Verify. Lyra rewrites your prompt and never runs it. The only place a prompt actually runs is the opt-in **Test drive**.
-- **Prompt health.** A live 0 to 100 score with CO-STAR chips and the top 3 tips, before and after every forge. It runs locally, with no API call. Click a missing chip, or **Add** next to a tip, to add a ready-made line such as `Tone: [direct / formal / friendly].` and type over the selected bracket (one Undo puts it back).
-- **Brackets you can see.** Text in `[brackets]` is highlighted in the prompt box and **Tab** jumps to the next one. Bracket text never counts toward the score, an untouched template says "Template: fill the brackets", and Forge warns you (Fill now or Forge anyway) before sending unfilled brackets to Lyra.
-- **30 quick-start templates in three role tabs** for Developers, SDETs and Managers ([see below](#quick-start-templates-by-role)).
-- **Basic, Detail or Auto mode.** In Detail mode Lyra can ask up to 3 questions, with one-click suggestion chips.
-- **Placeholders, not made-up facts.** Unknowns become highlighted `[PLACEHOLDERS]` that you fill in once. Copy, Insert, Open in, Download, Refine and Test drive all use your values.
-- **CO-STAR slots and a verification scorecard** show what Lyra filled, defaulted or left for you.
+### Drafting guidance
+
+Forge shows **N of 9 details found** as you type. Version 1.2.0 removes numeric quality ratings and before/after grades. The count describes cues in your draft. You can forge at any count.
+
+- Filled chips mark detected details. Outlined chips mean partly present and dashed chips mean missing. The nine cover role, context, objective, style, tone, audience, response format, constraints and examples. Use the info button for a legend.
+- Select a missing or partial chip, or **Add** next to a tip, to insert a suggested line. Type over the selected bracket. **Undo** restores the previous draft.
+- A template selects its first placeholder. **N to fill** counts unfilled brackets. **Fill** selects the first one and **Tab** moves to the next after the caret. Detail detection ignores text inside recognized placeholders. The parser skips common code and Markdown patterns.
+- With brackets left, **Fill now** returns to the first placeholder. **Forge anyway** sends the draft with the brackets still in it. On Result, applied values are used for Copy, Insert, Open in, Download, Refine and Test drive.
+
+### Checks on Result
+
+The **Checks** card replaces the model's self-assessment. Four local checks run without a provider request. They compare the displayed prompt with your rough text, notes, answers, refinement instructions and applied values.
+
+<img src="docs/guide/images/14c-checks.png" width="360" alt="Checks flag an unfilled URL, an added Node version, a TypeScript default and a missing filename">
+
+| Finding | What to do |
+|---|---|
+| **Not from you** | Check an unsupported detail such as `Node 18` with **Show in prompt**. Confirm it or remove it before use. A declared assumption appears separately as **Lyra's default**. |
+| **Missing from the prompt** | Use **Show in original** to select a dropped detail such as `login.spec.ts`. For other sources, such as notes or an answer, the row names the source instead. |
+| **Still to fill** | Select the bracket in the prompt, then fill it below the card and apply your values. |
+| **Style suggestions** | Review instructions like “think step by step” or emphasis such as “MUST”. Keep them only if appropriate. |
+
+The checks recognize patterns such as numbers, versions, paths, URLs, quoted names and code identifiers. They can flag harmless rewrites or miss a changed instruction, an unfamiliar path or an unsupported claim. “No issues found by 4 local checks” only means no pattern triggered. New refinements retain earlier inputs for checking. If a required parent of an older refinement is unavailable, the panel explains why it skipped the added-facts check.
+
+### Other controls
+
+- **LYRA v3** guides the rewrite through Diagnose → Slot (CO-STAR) → Build → Verify. CO-STAR slots describe what the model used, assumed or left open. The progress indicator illustrates the stages while you wait.
+- **30 quick-start templates** for Developers, SDETs and Managers ([see below](#quick-start-templates-by-role)).
 - **Open in ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek, Le Chat or Grok.** It copies the prompt and pre-fills the chat box.
-- **Refine** with one click or in your own words. Each refinement is a new Library entry, so earlier versions stay.
-- **Test drive** runs the optimized prompt and your original side by side on your engine.
-- **Library** with search, stars, Undo, and JSON or Markdown export. Starred prompts are never trimmed.
+- **Refine** with one click or in your own words. With history on, each refinement creates a separate Library entry.
+- **Test drive** sends the optimized prompt to the current engine. Leave **Also run my original prompt** on to compare both answers. These requests use tokens and may incur charges.
+- **Library** with search, stars, Undo, and JSON or Markdown export. The tile shows the target AI. Starred prompts are never trimmed.
 - **10 providers** with your own keys: Groq (free tier), OpenAI, Anthropic, Google Gemini, DeepSeek, Mistral AI, xAI Grok, OpenRouter, Inception Labs and Ollama running locally.
 - **Engine pill that stays honest.** It shows the provider and the model, shortened from the middle to fit. If your model is no longer in the provider's live list, the pill turns amber and the Engine card offers **Use &lt;model&gt;**. It never switches on its own.
 - A one-line summary of target, mode and type sits above the Forge button, with **Change**. Quick start folds away after your fifth forge (open it again any time).
@@ -163,9 +180,7 @@ To change a template or add your own, edit [`shared/templates.js`](shared/templa
 | Inception Labs | mercury-2 | [platform.inceptionlabs.ai](https://platform.inceptionlabs.ai) | |
 | Ollama (local) | llama3.2, qwen2.5-coder | [ollama.com/download](https://ollama.com/download) | No key, no cost. |
 
-Starter models are current as of December 2026. The live list (the refresh button in the Engine card, or a successful key test) is the source of truth. You can also type any **Custom model id** in the Engine card.
-
-**Cost:** a typical forge uses about 4,000 input and 1,000 output tokens, which is about $0.001 on Groq's `openai/gpt-oss-120b`.
+Starter models come from the extension. Refresh the Engine list or test your key to check availability. A **Custom model id** overrides the picker. Displayed costs are estimates based on available prices and token counts. Check your provider's terms before use.
 
 ## Privacy
 
@@ -173,7 +188,7 @@ Starter models are current as of December 2026. The live list (the refresh butto
 - The panel sends a key once to save it and never reads it back. A saved key shows as dots.
 - **Remember keys** on: keys are kept in Chrome's local extension storage. Off: they are kept for this browser session only and forgotten when Chrome closes.
 - Keys are removed from every error message before it reaches the screen.
-- Your Library lives only in this browser. You can turn it off, delete entries, clear it or export it. Nothing is sent to a model except the request you're making right now.
+- Drafts, the current result and Library entries use local browser storage. You can turn off Library history, delete entries or export them. Refinements may retain earlier notes, answers and filled values locally for Checks. Review exports for sensitive text before sharing.
 - No telemetry, no remote code, no web fonts, no third-party scripts.
 - Model output is shown as plain text, never as HTML.
 - Insert and Open in fill a chat box but never press send.
@@ -198,34 +213,48 @@ Starter models are current as of December 2026. The live list (the refresh butto
 
 ## Development
 
-There is no build step and there are no runtime dependencies: the folder you load in Chrome is the source. Node 18+ is only used for the tests and icons.
+Chrome loads the source directly. There are no production dependencies. Use Node 24 for the development commands. In a Git checkout, unit tests and offline evaluation can run independently of Playwright.
 
 ```bash
-npm test         # unit tests: node --test "tests/*.test.mjs"
-npm run icons    # regenerate icons/icon16..128.png
+npm test
+npm run eval -- --dry-run --profile balanced --seed 20261216
+npm run icons
 ```
 
-After changing any file, click reload on the PromptSmith AI card in `chrome://extensions` and reopen the panel.
+The evaluation runner exercises 36 cases with canned replies. It compares a rough request, the same request plus the facts supplied to the rewrite, and the forged prompt. Run the dry command twice and compare the **Score SHA-256** lines to check reproducibility. No keys or provider requests are needed. These fixtures validate execution and scoring only. No live baseline establishes whether the rewrite improves downstream answers.
 
-**Rebuilding the User Guide** (optional; needs Python 3.10+ and Playwright: `pip install playwright` then `playwright install chromium`):
+### Browser tests
 
 ```bash
-python tools/guide/capture.py     # loads the extension, mocks the API, saves docs/guide/images/*.png
-python tools/guide/build_pdf.py   # renders docs/guide/guide.html to PromptSmith-AI-Guide.pdf
+npm ci
+npx playwright install chromium --no-shell
+npm run e2e
 ```
 
-The capture script uses sample replies, never a real key, and spends no tokens.
+Playwright loads the unpacked extension in a fresh offline Chromium profile per test. Five flows run in light at 300 px and dark at 360 px. They cover template to result, questions and answers, filling and copying, refining, and opening a 1.1 Library entry. Provider replies are mocked. A failed test retains a screenshot and trace locally.
+
+### Rebuild the illustrated guide
+
+Use Python 3.10 or newer in a virtual environment. In PowerShell from the repository root, run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install playwright==1.65.3
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe tools/guide/capture.py
+.\.venv\Scripts\python.exe tools/guide/build_pdf.py --preview
+```
+
+On macOS or Linux use `.venv/bin/python`. Capture uses an offline profile and sample provider replies. The PDF is built from [the HTML guide](docs/guide/guide.html). After changing extension files, reload the extension in Chrome and reopen the panel.
 
 ### Project layout
 
-- `manifest.json`: Manifest V3, side panel, module service worker.
-- `background/`: service worker, key storage, model catalog, job runner, the Forge and Test drive jobs, the Lyra prompts (`prompts/lyra.js`) and the LLM adapters (`llm/providers/openai.js`, `anthropic.js`, `gemini.js`, `compat.js`).
-- `shared/`: constants, provider registry, pricing, the Prompt Health analyzer, the `[bracket]` placeholder parser (`placeholders.js`), templates, and JSON parsing and normalizing. Pure modules, shared by the panel, the worker and the tests.
-- `sidepanel/`: the panel UI in plain HTML, CSS and ES modules.
-- `tests/`: unit tests (`core.test.mjs` for 1.0, `release-a.test.mjs` for the 1.1 Forge tab changes, sample template values in `fixtures/`).
-- `tools/make-icons.mjs`: draws the PNG icons with no dependencies.
-- `tools/guide/`: scripts that capture screenshots and build the User Guide.
-- `PromptSmith-AI-Guide.pdf`: the User Guide. Its source is in `docs/guide/`.
+- `manifest.json` defines the MV3 side panel and module service worker.
+- `background/` handles keys, provider requests, jobs and LYRA instructions.
+- `shared/` contains drafting guidance, placeholder parsing, local checks, templates, pricing, provider definitions and reply parsing.
+- `sidepanel/` renders the UI in plain HTML, CSS and ES modules.
+- `tests/` and `e2e/` contain unit and browser tests.
+- `tools/` contains the icon generator, evaluation runner and User Guide scripts.
 
 ## Author
 
