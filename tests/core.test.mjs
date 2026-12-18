@@ -84,6 +84,14 @@ describe("parseModelJson", () => {
     assert.equal(parseModelJson(text).mode, "DETAIL");
   });
 
+  test("EVL-01 preserves a fenced code example inside optimizedPrompt", () => {
+    const optimizedPrompt = "Explain this example.\n```js\nreturn 42;\n```";
+    const reply = JSON.stringify({ status: "optimized", optimizedPrompt });
+    for (const text of [reply, "```json\n" + reply + "\n```"]) {
+      assert.equal(parseModelJson(text).optimizedPrompt, optimizedPrompt);
+    }
+  });
+
   test("prose around JSON with unescaped quotes and a trailing comma", () => {
     const obj = parseModelJson('Sure! {"status":"optimized","optimizedPrompt":"a "quoted" word",}');
     assert.equal(obj.optimizedPrompt, 'a "quoted" word');

@@ -18,7 +18,7 @@ function tryParse(text) {
 }
 
 function stripFence(text) {
-  const m = /```(?:json|JSON)?\s*\n?([\s\S]*?)\n?\s*```/.exec(text);
+  const m = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(text);
   return m ? m[1].trim() : text.trim();
 }
 
@@ -84,11 +84,16 @@ export function repairJson(text) {
   return out;
 }
 
+// EVL-01: a Forge prompt can itself contain a fenced code example.
 export function parseModelJson(text) {
   const raw = String(text ?? "");
-  const unfenced = stripFence(raw);
-  let value = tryParse(unfenced);
+  let value = tryParse(raw);
   if (value) return value;
+  const unfenced = stripFence(raw);
+  if (unfenced !== raw) {
+    value = tryParse(unfenced);
+    if (value) return value;
+  }
   const first = unfenced.indexOf("{");
   const last = unfenced.lastIndexOf("}");
   if (first >= 0 && last > first) {
