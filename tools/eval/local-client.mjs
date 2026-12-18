@@ -47,7 +47,7 @@ export function localClient(session, roles, wait = delay) {
           // sampling settings after a transient transport error.
           if (err.kind === "validation" || ["invalid_json", "schema_validation", "empty_response"].includes(err.code)) {
             sampling = { ...role, options: { ...role.options, seed: role.options.seed + attempt,
-              temperature: role.options.temperature + attempt / 10 } };
+              temperature: ["questions", "placeholders"].includes(job) ? 0 : role.options.temperature + attempt / 10 } };
           }
         }
         else failure = err;

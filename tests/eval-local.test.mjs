@@ -54,12 +54,17 @@ test("EVL-01 local requires explicit isolated mode, valid run ids and a trial fo
 
 test("EVL-01 local roles preserve O8 and bind seed, longer deadline, window and cache", () => {
   assert.equal(origin, "http://localhost:11434");
-  assert.equal(matcher, "gpt-oss:20b");
+  assert.equal(matcher, "qwen3.8:27b");
   for (const [job, role] of Object.entries(roles)) {
     const selector = ["questions", "placeholders"].includes(job);
     assert.equal(role.model, selector ? matcher : ["forge", "answer"].includes(job) ? main : judges[0]);
     assert.equal(role.options.num_predict, job === "forge" ? 24000 : selector ? 1024 : 16000);
-    if (selector) assert.equal(role.options.temperature, 0);
+    if (selector) {
+      assert.equal(role.options.temperature, 0);
+      assert.equal(role.think, false);
+      assert.equal(role.options.num_gpu, 26);
+      assert.equal(role.options.num_ctx, 32768);
+    }
     assert.equal(role.maxTokens, role.options.num_predict);
     assert.ok(role.options.num_ctx > role.maxTokens);
     assert.ok(role.timeoutMs > 300000 && role.timeoutMs > 1000 * role.maxTokens / 18);
@@ -290,7 +295,7 @@ test("EVL-01 local grouped pipeline matches serial O2/O3/O4/O7, both controls an
   assert.deepEqual(actual, expected);
   assert.equal(calls.length, serial.attempts.length);
   const models = calls.map(c => c.body.model).filter((m, i) => m !== calls[i - 1]?.body.model);
-  assert.deepEqual(models, [judges[0], main, judges[0], main, judges[0]]);
+  assert.deepEqual(models, [judges[0], main, matcher, main, matcher, judges[0], main, judges[0]]);
   const initial = calls.filter(c => c.job === "forge" && c.label === "initial");
   assert.equal(initial.length, rows.length);
   assert.equal(initial[0].body.messages[0].content, SYSTEM_PROMPT);

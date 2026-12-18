@@ -22,13 +22,22 @@ export const matcherPlan = {
   ],
 };
 
-export async function matcherCheck(session, config) {
-  const client = localClient(session, config.roles);
-  const { probes, minimum } = config.matcherPlan;
+// EVL-01: selector inputs from tune rehearsal 45d618db.
+export const rehearsalItems = [
+  ["dev-review-bot","questions",["Please provide the JavaScript diff you want reviewed (unified diff format or a clear description of the changes)."]],
+  ["arch-remove-cycle","questions",["How would you like the patch and verification steps presented? (e.g., markdown code block, plain text list)"]],
+  ["dev-release-ids","placeholders",["[PR_LIST]","[RELEASE_NOTES]"]],
+  ["dev-review-bot","placeholders",["[FILE NAME]","[DIFF]"]],
+  ["arch-choose-store","placeholders",["[A_P99]","[A_Cost]","[B_P99]","[B_Cost]"]],
+  ["arch-adr-evidence","placeholders",["[INSERT ADR CONTENT]","[INSERT PILOT FIGURES IN DIGITS]"]],
+  ["arch-capacity","placeholders",["[INSERT INSTANCE COUNT]","[INSERT PEAK DIGITS]","[INSERT SIZING FORMULA]"]],
+].map(([id, job, items]) => ({ id, job, items, expected: items.map(() => null) }));
+
+async function score(client, cases, probes) {
   let matched = 0, abstained = 0;
   const results = [];
   for (const { id, job, items, expected } of probes) {
-    const c = config.cases.find(c => c.id === id);
+    const c = cases.find(c => c.id === id);
     guard(c?.split === "tune" && expected.every(key => key === null || c.facts.some(f => f.key === key)), "matcher_fixture");
     try {
       const records = await resolveFacts(c, job, items, (job, system, data, validate) =>
@@ -46,6 +55,15 @@ export async function matcherCheck(session, config) {
       results.push({ id, error: error.code });
     }
   }
-  return { matched, abstained, minimum, passed: matched >= minimum.matched && abstained >= minimum.abstained,
-    retries: client.attempts.filter(a => a.attempt > 1).length, results };
+  return { matched, abstained, results };
+}
+
+// EVL-01 B2: keep rehearsal abstentions outside the frozen acceptance gate.
+export async function matcherCheck(session, config) {
+  const client = localClient(session, config.roles);
+  const { probes, minimum } = config.matcherPlan;
+  const frozen = await score(client, config.cases, probes);
+  const rehearsal = await score(client, config.cases, config.rehearsalItems ?? []);
+  return { ...frozen, minimum, passed: frozen.matched >= minimum.matched && frozen.abstained >= minimum.abstained,
+    rehearsal, retries: client.attempts.filter(a => a.attempt > 1).length };
 }

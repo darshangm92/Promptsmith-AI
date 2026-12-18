@@ -6,7 +6,7 @@ import { judges, ollama, localRoles, origin, guard } from "./ollama.mjs";
 import { openJournal, runPath, sha } from "./local-journal.mjs";
 import { trial, rule, questions } from "./trial.mjs";
 import { baseline, check, selectedJudge } from "./local-baseline.mjs";
-import { matcherCheck, matcherPlan } from "./matcher-check.mjs";
+import { matcherCheck, matcherPlan, rehearsalItems } from "./matcher-check.mjs";
 import { maxRetries } from "../../shared/eval/cost.js";
 import { SYSTEM_PROMPT } from "../../background/prompts/lyra.js";
 
@@ -60,11 +60,14 @@ export async function runLocal(settings, base, root, hostOverride) {
   const cases = {
     baseline: base.cases, trial: tune, rehearsal: tune.slice(0, 8),
     check: tune.filter(c => c.id === "arch-choose-store"),
-    "matcher-check": tune.filter(c => matcherPlan.probes.some(p => p.id === c.id)),
+    "matcher-check": tune.filter(c => [...matcherPlan.probes, ...rehearsalItems].some(p => p.id === c.id)),
   }[mode];
   const config = { ...base, profile: "local", mode, calibration, data: "LOCAL " + mode,
     warmup: tune.find(c => c.id === "dev-release-ids").roughPrompt, cases };
-  if (mode === "matcher-check") config.matcherPlan = matcherPlan;
+  if (mode === "matcher-check") {
+    config.matcherPlan = matcherPlan;
+    config.rehearsalItems = rehearsalItems;
+  }
   if (mode !== "trial") {
     const judge = ["baseline", "rehearsal"].includes(mode) ?
       await selectedJudge(parent, settings.trialId, calibration, items, base.casesSha256) : judges[0];
