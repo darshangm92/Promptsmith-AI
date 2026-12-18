@@ -5,7 +5,7 @@ import { judgeSystem, scoringPolicy } from "../../shared/eval/protocol.js";
 import { judges, ollama, localRoles, origin, guard } from "./ollama.mjs";
 import { openJournal, runPath, sha } from "./local-journal.mjs";
 import { trial, rule, questions } from "./trial.mjs";
-import { baseline, check, selectedJudge } from "./local-baseline.mjs";
+import { baseline, check, selectedJudge, normalizePins } from "./local-baseline.mjs";
 import { matcherCheck, matcherPlan, rehearsalItems } from "./matcher-check.mjs";
 import { maxRetries } from "../../shared/eval/cost.js";
 import { SYSTEM_PROMPT } from "../../background/prompts/lyra.js";
@@ -49,7 +49,7 @@ export async function runLocal(settings, base, root, hostOverride) {
     "local_arguments");
   const parent = join(root, "evals/runs");
   const host = hostOverride ?? ollama(undefined, loadEvidence(join(parent, settings.log)));
-  const pins = await host.inspect();
+  const pins = normalizePins(await host.inspect());
   const items = questions(base.cases, seed);
   const sources = names => sha(names.map(f => readFileSync(join(root, f), "utf8").replaceAll("\r\n", "\n")));
   const calibration = { origin, pins, seed, rule, scoringPolicy, judgeSystem, itemsSha256: sha(items),
@@ -89,7 +89,7 @@ export async function runLocal(settings, base, root, hostOverride) {
     const summary = mode === "trial" ? await trial(session, items, seed) :
       mode === "check" ? await check(session, config.roles, config.cases[0]) :
       mode === "matcher-check" ? matcherCheck(config) : await baseline(session, config);
-    guard(sha(await host.inspect()) === sha(pins), "digest_changed");
+    guard(sha(normalizePins(await host.inspect())) === sha(pins), "digest_changed");
     journal.finish(summary);
     if (mode === "trial") {
       console.log(JSON.stringify({ runId: journal.runId, winner: summary.winner, scores: summary.scores }));

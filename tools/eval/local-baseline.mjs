@@ -9,12 +9,29 @@ import { guard } from "./ollama.mjs";
 import { openJournal, runPath, sha } from "./local-journal.mjs";
 import { trial } from "./trial.mjs";
 
+// EVL-01: Ollama prints parameter groups in map order. Stable sorting by name
+// retains every original line and the order of repeated values (such as stop).
+export function normalizePins(pins) {
+  const models = Object.fromEntries(Object.entries(pins.models).map(([name, model]) => {
+    const lines = model.parameters.split("\n");
+    const key = line => /^\S+/.exec(line)?.[0];
+    // Only reorder complete printed entries. Keep unfamiliar formats opaque.
+    if (lines.every(line => /^\w+[ \t]+\S/.test(line))) {
+      lines.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+    }
+    return [name, { ...model, parameters: lines.join("\n") }];
+  }));
+  return { ...pins, models };
+}
+
 // EVL-01: replay the complete blinded trial offline before trusting a winner.
 // A missing vote, different prompt or edited summary cannot select the judge.
 export async function selectedJudge(parent, id, calibration, items, casesSha256) {
   const { started, runId, ...saved } = JSON.parse(readFileSync(join(runPath(parent, id), "config.json"), "utf8"));
   guard(runId === id && saved.profile === "local" && saved.mode === "trial" &&
-    saved.casesSha256 === casesSha256 && sha(saved.calibration) === sha(calibration), "trial_configuration");
+    saved.casesSha256 === casesSha256 &&
+    sha({ ...saved.calibration, pins: normalizePins(saved.calibration.pins) }) ===
+    sha({ ...calibration, pins: normalizePins(calibration.pins) }), "trial_configuration");
   const journal = openJournal(parent, saved, id, true);
   const result = await trial({ journal, quiet: true }, items, calibration.seed);
   journal.finish(result);

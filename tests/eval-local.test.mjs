@@ -1,15 +1,16 @@
 // EVL-01: offline only. Every transport in this file is an injected fixture.
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import cases from "../evals/cases.json" with { type: "json" };
 import { SYSTEM_PROMPT } from "../background/prompts/lyra.js";
 import { options } from "../tools/eval/run.mjs";
 import { localRoles, judges, main, ollama, chatBody, origin } from "../tools/eval/ollama.mjs";
-import { loadEvidence } from "../tools/eval/local.mjs";
-import { selectedJudge } from "../tools/eval/local-baseline.mjs";
+import { loadEvidence, runLocal } from "../tools/eval/local.mjs";
+import { selectedJudge, normalizePins } from "../tools/eval/local-baseline.mjs";
 import { openJournal, sha } from "../tools/eval/local-journal.mjs";
 import { localClient, exactFacts } from "../tools/eval/local-client.mjs";
 import { questions, rank, trial, rule } from "../tools/eval/trial.mjs";
@@ -24,6 +25,53 @@ const args = ["--profile", "local", "--local"];
 const uuid = "465bf266-37c2-457e-84af-ec0088463497";
 const tune = cases.filter(c => c.split === "tune");
 const items = questions(cases, seed);
+// EVL-01: four configured models at the accepted trial, plus the observed
+// line rotations for Coder and dense Qwen across five saved server starts.
+const trialPins = {
+  "version": "0.40.23",
+  "models": {
+    "gpt-oss:20b": {
+      "digest": "f38aa0c53da5f8c49d08c43a99df24ff53167fe68e24664a7777288e7656fdfe",
+      "family": "gpt-oss",
+      "experts": 32,
+      "parameters": "temperature                    1",
+      "capacity": 131072
+    },
+    "qwen3-coder:30b": {
+      "digest": "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca",
+      "family": "qwen3moe",
+      "experts": 128,
+      "parameters": "temperature                    0.7\ntop_k                          20\ntop_p                          0.8\nrepeat_penalty                 1.05\nstop                           \"<|im_start|>\"\nstop                           \"<|im_end|>\"\nstop                           \"<|endoftext|>\"",
+      "capacity": 262144
+    },
+    "qwen3.8:27b": {
+      "digest": "aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813",
+      "family": "qwen35",
+      "experts": 0,
+      "parameters": "repeat_penalty                 1\ntemperature                    1\ntop_k                          20\ntop_p                          0.95\ndraft_num_predict              4\nmin_p                          0\npresence_penalty               0",
+      "capacity": 262144
+    },
+    "inkling-2-mini:latest": {
+      "digest": "7a228e6f7e559f9de447e4b5b7d0127b64b5747e18034d64e46e5908027cb8ba",
+      "family": "inkling2_loop",
+      "experts": 128,
+      "parameters": "draft_num_predict              4",
+      "capacity": 1048576
+    }
+  }
+};
+const restartOffsets = [[0, 4], [3, 2], [1, 3], [0, 0], [3, 4]];
+
+function restartPins(index) {
+  const pins = structuredClone(trialPins);
+  for (const [i, offset] of restartOffsets[index].entries()) {
+    const model = pins.models[judges[i]];
+    const lines = model.parameters.split("\n");
+    model.parameters = [...lines.slice(offset), ...lines.slice(0, offset)].join("\n");
+  }
+  return pins;
+}
+
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "eval-local-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -341,7 +389,7 @@ test("EVL-01 local controls and three-case rule halt grouped work, including mal
 
 test("EVL-01 local judge replay recomputes raw winner, counts bad replies once, and rejects edited evidence", async t => {
   const parent = scratch(t);
-  const calibration = { seed, rule, judgeSystem, roles, itemsSha256: sha(items) };
+  const calibration = { seed, rule, judgeSystem, roles, itemsSha256: sha(items), pins: restartPins(3) };
   const config = { mode: "trial", profile: "local", calibration, casesSha256: sha(cases) };
   const journal = openJournal(parent, config);
   const mock = mockTransport(tune);
@@ -372,7 +420,9 @@ test("EVL-01 local judge replay recomputes raw winner, counts bad replies once, 
   journal.finish(summary);
   journal.close();
   const select = cal => selectedJudge(parent, journal.runId, cal, items, sha(cases));
-  assert.equal(await select(calibration), summary.winner);
+  for (const [i] of restartOffsets.entries()) {
+    assert.equal(await select({ ...calibration, pins: restartPins(i) }), summary.winner);
+  }
   await assert.rejects(select({ ...calibration, seed: 9 }), /trial_configuration/);
   const file = join(parent, journal.runId, "summary.json");
   const changed = JSON.parse(readFileSync(file, "utf8"));
@@ -500,3 +550,67 @@ test("EVL-01 B3 real prepare allows ordinary long answers and journals overflow 
   assert.equal(calls.length, count);
   replay.journal.close();
 });
+
+test("EVL-01 five archived parameter orders compare equally and preserve repeated values", () => {
+  assert.equal(new Set(restartOffsets.map((_, i) => sha(restartPins(i)))).size, 5);
+  for (const [i] of restartOffsets.entries()) {
+    assert.deepEqual(normalizePins(restartPins(i)), normalizePins(trialPins));
+  }
+  const pins = structuredClone(trialPins);
+  const model = pins.models[judges[0]];
+  const lines = model.parameters.split("\n");
+  for (const changed of [
+    lines.slice(1), [...lines, lines.at(-1)], [lines[0].replace("0.7", "0.6"), ...lines.slice(1)],
+    [...lines.slice(0, -2), lines.at(-1), lines.at(-2)],
+  ]) {
+    model.parameters = changed.join("\n");
+    assert.notDeepEqual(normalizePins(pins), normalizePins(trialPins));
+  }
+});
+
+const acceptedTrial = "7748de51-255f-4121-a13f-cbc7bdfa8ac7";
+const archivedTrial = join("evals", "runs", acceptedTrial);
+
+// EVL-01: exercise the actual runner against a private copy of the local-only
+// accepted journal. Stop at preflight before recording or sending any request.
+test("EVL-01 accepted trial permits baseline initialization and resume across five archived starts",
+  { skip: !existsSync(archivedTrial) && "accepted trial archive is local only" }, async t => {
+    const root = scratch(t);
+    const parent = join(root, "evals/runs");
+    for (const dir of ["tools/eval", "shared", "background"]) cpSync(dir, join(root, dir), { recursive: true });
+    cpSync(archivedTrial, join(parent, acceptedTrial), { recursive: true });
+    const source = readFileSync("evals/cases.json", "utf8");
+    const base = { commit: "offline-fixture", cases, casesSha256: createHash("sha256").update(source).digest("hex") };
+    const args = ["--profile", "local", "--local", "--baseline", "--trial-id", acceptedTrial, "--seed", String(seed)];
+    const boundary = new Error("offline preflight reached");
+    const run = (pins, resume, config = base) =>
+      runLocal(options(resume ? [...args, "--resume", resume] : args), config, root, {
+        inspect: () => pins, prepare() { throw boundary; }, chat: assert.fail,
+      });
+    const saved = JSON.parse(readFileSync(join(archivedTrial, "config.json"), "utf8"));
+    assert.deepEqual(saved.calibration.pins, trialPins);
+    for (const [i] of restartOffsets.entries()) {
+      const before = readdirSync(parent);
+      await assert.rejects(run(restartPins(i)), err => err === boundary);
+      const created = readdirSync(parent).filter(dir => !before.includes(dir));
+      assert.equal(created.length, 1);
+      const config = JSON.parse(readFileSync(join(parent, created[0], "config.json"), "utf8"));
+      assert.equal(config.roles.judge.model, "qwen3-coder:30b");
+      await assert.rejects(run(restartPins((i + 1) % restartOffsets.length), created[0]), err => err === boundary);
+      await assert.rejects(run(restartPins(i), created[0], { ...base, commit: "different" }), /resume_mismatch/);
+    }
+    const resume = readdirSync(parent).find(dir => dir !== acceptedTrial);
+    for (const mutate of [
+      model => { model.parameters = model.parameters.replace("0.7", "0.6"); },
+      model => { model.parameters = model.parameters.split("\n").slice(1).join("\n"); },
+      model => { model.parameters += "\n" + model.parameters.split("\n").at(-1); },
+      model => { model.digest = "1".repeat(64); },
+    ]) {
+      const pins = restartPins(1);
+      mutate(pins.models[judges[0]]);
+      for (const id of [undefined, resume]) await assert.rejects(run(pins, id), /trial_configuration/);
+    }
+    const extra = restartPins(0);
+    extra.models["qwen3.5:9b"] = extra.models[main];
+    await assert.rejects(run(extra), /trial_configuration/);
+  });
