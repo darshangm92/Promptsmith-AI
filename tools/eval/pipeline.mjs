@@ -65,7 +65,7 @@ async function* forge(c, row, client, ask) {
     return entry;
   };
   const match = async (source, labels) => {
-    const matched = await resolveFacts(c, source, labels, ask);
+    const matched = await (client.resolveFacts ?? resolveFacts)(c, source, labels, ask);
     row.facts = provenance(c, row.facts.records.concat(matched));
     return matched;
   };

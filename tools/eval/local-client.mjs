@@ -7,6 +7,17 @@ import { forge, structuredReply, retryable } from "./client.mjs";
 import { guard } from "./ollama.mjs";
 import { localCall } from "./local-call.mjs";
 
+// EVL-01 B2: use the existing exact-name comparison and abstain on ambiguity.
+const canonicalName = name => name.toLowerCase().replace(/[\[\]\s_-]/g, "");
+export function exactFacts(c, source, items) {
+  return items.map(label => {
+    const name = canonicalName(label);
+    const matches = c.facts.filter(fact => canonicalName(fact.key) === name);
+    const fact = matches.length === 1 ? matches[0] : null;
+    return { source, label, method: "code", key: fact?.key ?? null, value: fact?.value ?? "" };
+  });
+}
+
 export function localClient(session, roles, wait = delay) {
   const attempts = [];
   async function call(context, validate) {
@@ -47,7 +58,7 @@ export function localClient(session, roles, wait = delay) {
           // sampling settings after a transient transport error.
           if (err.kind === "validation" || ["invalid_json", "schema_validation", "empty_response"].includes(err.code)) {
             sampling = { ...role, options: { ...role.options, seed: role.options.seed + attempt,
-              temperature: ["questions", "placeholders"].includes(job) ? 0 : role.options.temperature + attempt / 10 } };
+              temperature: role.options.temperature + attempt / 10 } };
           }
         }
         else failure = err;
@@ -59,5 +70,5 @@ export function localClient(session, roles, wait = delay) {
       if (!session.journal.replaying) await wait(event.retryMs);
     }
   }
-  return { call, attempts, grouped: true, heldUsd: 0 };
+  return { call, attempts, resolveFacts: exactFacts, grouped: true, heldUsd: 0 };
 }

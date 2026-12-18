@@ -1,7 +1,7 @@
 // EVL-01: a tune-only timing check and a distinct, trial-gated baseline.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EvalFailure, resolveFacts } from "../../shared/eval/protocol.js";
+import { EvalFailure } from "../../shared/eval/protocol.js";
 import { summarize, usageSummary } from "../../shared/eval/summary.js";
 import { evaluate } from "./pipeline.mjs";
 import { localClient } from "./local-client.mjs";
@@ -31,8 +31,7 @@ export async function check(session, roles, c) {
   const operations = [
     () => client.call({ id, job: "forge", label: "initial", payload }),
     () => client.call({ id, job: "answer", label: "A", user: c.roughPrompt + "\n\nInput:\n" + c.input }),
-    () => resolveFacts(c, "questions", ["Who will read the result?"], (job, system, data, validate) =>
-      client.call({ id, job, label: job, system, user: JSON.stringify(data) }, validate)),
+    () => client.resolveFacts(c, "questions", ["Who will read the result?"]),
   ];
   const failures = [];
   for (const operation of operations) {

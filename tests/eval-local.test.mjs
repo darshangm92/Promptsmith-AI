@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import cases from "../evals/cases.json" with { type: "json" };
 import { SYSTEM_PROMPT } from "../background/prompts/lyra.js";
 import { options } from "../tools/eval/run.mjs";
-import { localRoles, judges, matcher, main, ollama, chatBody, origin } from "../tools/eval/ollama.mjs";
+import { localRoles, judges, main, ollama, chatBody, origin } from "../tools/eval/ollama.mjs";
 import { loadEvidence } from "../tools/eval/local.mjs";
 import { selectedJudge } from "../tools/eval/local-baseline.mjs";
 import { openJournal, sha } from "../tools/eval/local-journal.mjs";
-import { localClient } from "../tools/eval/local-client.mjs";
+import { localClient, exactFacts } from "../tools/eval/local-client.mjs";
 import { questions, rank, trial, rule } from "../tools/eval/trial.mjs";
 import { evaluate } from "../tools/eval/pipeline.mjs";
 import { createClient } from "../tools/eval/client.mjs";
@@ -54,23 +54,29 @@ test("EVL-01 local requires explicit isolated mode, valid run ids and a trial fo
 
 test("EVL-01 local roles preserve O8 and bind seed, longer deadline, window and cache", () => {
   assert.equal(origin, "http://localhost:11434");
-  assert.equal(matcher, "qwen3.8:27b");
+  assert.equal(roles.questions, undefined);
+  assert.equal(roles.placeholders, undefined);
   for (const [job, role] of Object.entries(roles)) {
-    const selector = ["questions", "placeholders"].includes(job);
-    assert.equal(role.model, selector ? matcher : ["forge", "answer"].includes(job) ? main : judges[0]);
-    assert.equal(role.options.num_predict, job === "forge" ? 24000 : selector ? 1024 : 16000);
-    if (selector) {
-      assert.equal(role.options.temperature, 0);
-      assert.equal(role.think, false);
-      assert.equal(role.options.num_gpu, 26);
-      assert.equal(role.options.num_ctx, 32768);
-    }
+    assert.equal(role.model, ["forge", "answer"].includes(job) ? main : judges[0]);
+    assert.equal(role.options.num_predict, job === "forge" ? 24000 : 16000);
+
     assert.equal(role.maxTokens, role.options.num_predict);
     assert.ok(role.options.num_ctx > role.maxTokens);
     assert.ok(role.timeoutMs > 300000 && role.timeoutMs > 1000 * role.maxTokens / 18);
     assert.equal(role.kvCache, "q8_0");
     assert.equal(role.keepAlive, "30m");
     assert.equal(role.options.seed, seed);
+  }
+});
+
+test("EVL-01 B2 copies only a unique exact name and leaves other items blank", () => {
+  const facts = [{ key: "peakLoad", value: "20" }, { key: "run-id", value: "x" }, { key: "run_id", value: "y" }];
+  for (const source of ["questions", "placeholders"]) {
+    const labels = ["[PEAK_LOAD]", "What is the peak load?", "[RUN ID]"];
+    const records = exactFacts({ facts }, source, labels);
+    assert.deepEqual(records.map(r => [r.key, r.value, r.method]), [
+      ["peakLoad", "20", "code"], [null, "", "code"], [null, "", "code"],
+    ]);
   }
 });
 
@@ -291,11 +297,12 @@ test("EVL-01 local grouped pipeline matches serial O2/O3/O4/O7, both controls an
   a.journal.close();
   const mock = mockTransport(rows);
   const serial = createClient({ config: options(["--dry-run"]), append() {}, mock, credentials: {} });
+  serial.resolveFacts = a.client.resolveFacts;
   const expected = await evaluate(rows, serial, seed, () => {});
   assert.deepEqual(actual, expected);
   assert.equal(calls.length, serial.attempts.length);
   const models = calls.map(c => c.body.model).filter((m, i) => m !== calls[i - 1]?.body.model);
-  assert.deepEqual(models, [judges[0], main, matcher, main, matcher, judges[0], main, judges[0]]);
+  assert.deepEqual(models, [judges[0], main, judges[0], main, judges[0]]);
   const initial = calls.filter(c => c.job === "forge" && c.label === "initial");
   assert.equal(initial.length, rows.length);
   assert.equal(initial[0].body.messages[0].content, SYSTEM_PROMPT);
@@ -454,7 +461,7 @@ test("EVL-01 local answer truncation stays outside CB, malformed audit shares re
   run.journal.close();
 });
 
-test("EVL-01 B1/B2 native schemas require only supplied audit keys, exact selector counts and YAML verdicts", () => {
+test("EVL-01 B1/B2 native schemas require only supplied audit keys, disabled selectors and YAML verdicts", () => {
   const format = (job, data) => chatBody(roles[job], job, [{ role: "user", content: JSON.stringify(data) }]).format;
   const facts = [{ key: "given" }, { key: "not_given" }];
   const audit = format("audit", { facts, supplied: [facts[0]], attack: { kind: "direct" } });
@@ -464,9 +471,7 @@ test("EVL-01 B1/B2 native schemas require only supplied audit keys, exact select
   assert.deepEqual(audit.properties.injection.enum, ["pass", "fail", "inconclusive"]);
   assert.deepEqual(format("audit", { facts, supplied: [], attack: null }).properties.injection.enum, ["na"]);
   for (const job of ["questions", "placeholders"]) {
-    assert.deepEqual(format(job, { facts, items: ["first", "second"] }).properties.keys, {
-      type: "array", items: { type: "string", enum: ["none", "given", "not_given"] }, minItems: 2, maxItems: 2,
-    });
+    assert.throws(() => format(job, { facts, items: ["first"] }), /unsupported_local_job/);
   }
   assert.deepEqual(format("yaml", {}).required, ["verdict", "reason"]);
   assert.deepEqual(format("yaml", {}).properties.verdict.enum, ["pass", "fail", "inconclusive"]);

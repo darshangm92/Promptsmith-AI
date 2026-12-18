@@ -88,7 +88,7 @@ export async function runLocal(settings, base, root, hostOverride) {
   try {
     const summary = mode === "trial" ? await trial(session, items, seed) :
       mode === "check" ? await check(session, config.roles, config.cases[0]) :
-      mode === "matcher-check" ? await matcherCheck(session, config) : await baseline(session, config);
+      mode === "matcher-check" ? matcherCheck(config) : await baseline(session, config);
     guard(sha(await host.inspect()) === sha(pins), "digest_changed");
     journal.finish(summary);
     if (mode === "trial") {
