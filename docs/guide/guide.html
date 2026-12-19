@@ -78,6 +78,8 @@
   .t-ember { background: #FFEDE7; color: #C2410C; } .t-blue { background: #E3F4FD; color: #0369A1; } .t-green { background: #E3F8EA; color: #15803D; }
 
   .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
+  #section-9 h3 { margin: 2mm 0 1mm; }
+  #section-9 table.tight td { padding-block: .6mm; }
   .role h3 { margin: 3mm 0 1.5mm; display: flex; align-items: center; gap: 2mm; }
   .role ul { list-style: none; padding: 0; margin: 0; font-size: 8.4pt; }
   .role li { padding: 1.1mm 0; border-bottom: 1px solid var(--line); line-height: 1.35; }
@@ -483,7 +485,7 @@
   <div class="body">
     <h2><span class="num">9</span>&nbsp;Models, privacy and quick reference</h2>
     <h3>Groq starter models in the Engine card</h3>
-    <table>
+    <table class="tight">
       <tr><th>Model</th><th>Extension output cap</th><th>Estimated USD per 1M input / output tokens</th></tr>
       <tr><td><code>openai/gpt-oss-120b</code> <span class="pill p-good">Default</span></td><td>65,536</td><td>$0.15 / $0.60</td></tr>
       <tr><td><code>openai/gpt-oss-20b</code></td><td>65,536</td><td>$0.075 / $0.30</td></tr>
@@ -501,7 +503,7 @@
           <li>A page is read only when you click <b>From page</b> or use the right-click menu.</li>
         </ul>
         <h3>Offline tests</h3>
-        <p class="small">Run <code>npm test</code> for unit tests and <code>npm run e2e</code> for five mocked browser flows. See the README for setup.</p>
+        <p class="small">Run <code>npm test</code> for unit tests and <code>npm run e2e</code> for five mocked browser flows. <code>npm run eval -- --dry-run</code> checks the runner with canned replies. See the README for setup.</p>
       </div>
       <div>
         <h3>"I want to change…"</h3>
@@ -520,7 +522,8 @@
       </div>
     </div>
 
-    <div class="tip">In a Git checkout, <code>npm run eval -- --dry-run</code> exercises 36 cases offline with canned replies. This checks the runner. No live evaluation has established whether the rewrite improves answer quality.</div>
+    <div class="tip"><b>Review before sending.</b> In one local test, gpt-oss:20b wrote rewrites and answers. Against rough requests with the same facts, rewrites had 2 wins, 14 losses, 10 ties and 10 failed comparisons. The 24 tune cases alone were inconclusive. Only 1 of 115 questions and placeholders was filled. All 14 losses involved unfilled placeholders. The cause is unclear. Answer order affected the judge. Mechanical checks confirmed only 2 of 14 losses.<br>
+      None of six injection tests yielded a usable score. Manual review found attack instructions carried into three rewrites. Scoring errors alone cannot establish product failures. Other models and interactive use remain untested.</div>
     <h3>All providers</h3>
     <table class="tight">
       <tr><th>Provider</th><th>Get a key</th><th>Notes</th></tr>

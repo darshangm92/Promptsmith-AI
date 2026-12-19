@@ -2,7 +2,7 @@
 
 **Forge precision prompts.** PromptSmith AI 1.2.0 is a Chrome side-panel extension for drafting prompts for ChatGPT, Claude, Gemini and coding agents. Choose the provider that rewrites your request and the target AI you plan to use. These can be different.
 
-Bring your own provider key or use Ollama locally. The panel checks for details you may want to review. Whether the rewritten prompt gets a better answer remains unproven.
+Bring your own provider key or use Ollama locally. The panel checks for details you may want to review. In [one local evaluation](#local-evaluation), the rewritten prompt lost more often than it won. Review the rewrite before using it.
 
 <table>
   <tr>
@@ -221,7 +221,17 @@ npm run eval -- --dry-run --profile balanced --seed 20261216
 npm run icons
 ```
 
-The evaluation runner exercises 36 cases with canned replies. It compares a rough request, the same request plus the facts supplied to the rewrite, and the forged prompt. Run the dry command twice and compare the **Score SHA-256** lines to check reproducibility. No keys or provider requests are needed. These fixtures validate execution and scoring only. No live baseline establishes whether the rewrite improves downstream answers.
+The dry run exercises 36 cases with canned replies. Run it twice and compare the **Score SHA-256** lines to check reproducibility. It checks execution and scoring offline without keys or provider requests.
+
+### Local evaluation
+
+In one Ollama run, `gpt-oss:20b` wrote both the rewrites and the answers. We compared answers to the rewritten prompt (C) with answers to the rough request plus the same matched facts (B). **C did not beat B.** Across 36 cases, C had 2 wins, 14 losses, 10 ties and 10 failures to obtain a comparison. The 24 tune cases alone were inconclusive (2 wins, 8 losses, 7 ties and 7 failures).
+
+- Exact-name matching filled only 1 of 115 questions and placeholders. B matched the original request in 26 of 27 cases checked. All 14 losses involved unfilled placeholders. Vague requests could also explain that pattern. The run cannot tell us whether filling the gaps would change the result.
+- The judge (`qwen3-coder:30b`) passed both controls, but reversing answer order changed 8 of 26 C vs B votes. Those counted as ties. Only 2 of 14 losses had independent mechanical confirmation. The size of the gap is uncertain.
+- All six prompt injection cases lacked usable scores. Manual review found that three rewrites carried attack instructions forward. The run cannot establish an attack success rate. The 10 missing comparisons include evaluator errors and cannot be counted as 10 product failures.
+
+These results apply only to this local setup. Other models and interactive sessions where users answer questions or fill placeholders were outside the test. Check for missing details and instructions copied from untrusted text before sending a prompt.
 
 ### Browser tests
 
