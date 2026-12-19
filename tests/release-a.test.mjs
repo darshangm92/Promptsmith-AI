@@ -5,7 +5,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { findBrackets, stripBrackets, nextBracket, applyScaffold, SCAFFOLDS, emptyScaffolds } from "../shared/placeholders.js";
-import { analyzePrompt, TEMPLATE_LABEL, SCAFFOLD_ONLY_VALUE, hasCoverageList, hasContentList, hasSuppliedMaterial } from "../shared/analyzer.js";
+import { analyzePrompt, SCAFFOLD_ONLY_VALUE, hasCoverageList, hasContentList, hasSuppliedMaterial } from "../shared/analyzer.js";
 import { TEMPLATES, firstBracket } from "../shared/templates.js";
 import { normalizeSettings, forgeSummary, quickStartCollapsed, QUICK_START_AUTO_COLLAPSE } from "../shared/constants.js";
 import { shortLabel, middleTruncate, staleModel, recommendedModel, PROVIDER_IDS } from "../shared/providers.js";
@@ -100,42 +100,13 @@ describe("HLT-02 recalibration with the templates as a test set", () => {
     for (const t of TEMPLATES) for (const b of findBrackets(t.text)) assert.ok(b.text in SAMPLE_VALUES, `${t.id}: ${b.text}`);
   });
 
-  // Templates that still score under 45 after the HLT-02 tuning, escalated to the owner for a decision.
-  // They run as todo tests: reported, never failing the suite.
-  const ESCALATED = new Set([
-    "debug", "sql", "playwright", "flaky", "test-data", "regression", "bug-report", "ci", "load-test",
-    "sprint-plan", "user-stories", "metrics", "go-no-go", "raid", "one-on-one",
-  ]);
-  for (const t of TEMPLATES) {
-    const todo = ESCALATED.has(t.id) ? "HLT-02 escalated: scores under 45 with realistic values" : false;
-    test(`HLT-02 template "${t.id}" filled with sample values scores at least 45`, { todo }, () => {
-      const r = analyzePrompt(fillTemplate(t.text, findBrackets(t.text)));
-      assert.ok(r.score >= 45, `${t.id} scored ${r.score}`);
-    });
-  }
-
-  test("HLT-02 untouched templates never show red Vague; under 30 they show the neutral template label", () => {
+  test("HLT-05 raw templates show their brackets and filled samples clear them", () => {
     for (const t of TEMPLATES) {
+      const brackets = findBrackets(t.text);
       const r = analyzePrompt(t.text);
-      assert.notEqual(r.label, "Vague", t.id);
-      assert.notEqual(r.tone, "bad", t.id);
-      if (r.score < 30) {
-        assert.equal(r.label, TEMPLATE_LABEL, t.id);
-        assert.equal(r.tone, "neutral", t.id);
-      }
-    }
-  });
-
-  test('HLT-02 the screenshot case ("Test plan", untouched) is not red Vague', () => {
-    const r = analyzePrompt(TEMPLATES.find((t) => t.id === "test-plan").text);
-    assert.notEqual(r.label, "Vague");
-    assert.notEqual(r.tone, "bad");
-  });
-
-  test("HLT-02 vague prompts stay Vague (no score inflation)", () => {
-    for (const s of ["write tests", "fix the bug", "help me with my code", "explain kubernetes", "write an email to my boss", "make a function that sorts a list"]) {
-      const r = analyzePrompt(s);
-      assert.equal(r.label, "Vague", `${s} scored ${r.score}`);
+      assert.deepEqual(r.placeholders, brackets.map((b) => b.text), t.id);
+      assert.match(r.summary, /^\d of 9 details found$/, t.id);
+      assert.deepEqual(analyzePrompt(fillTemplate(t.text, brackets)).placeholders, [], t.id);
     }
   });
 

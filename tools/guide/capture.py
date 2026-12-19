@@ -1,24 +1,22 @@
 """Capture the screenshots used in PromptSmith-AI-Guide.pdf.
 
-Loads the unpacked extension in Playwright's Chromium, mocks the Groq API with the sample
-Lyra replies from the build spec (no real key or tokens are used), walks through every
-screen and saves PNGs to docs/guide/images/.
+Loads the unpacked extension in an offline Chromium profile. All provider
+responses are fixtures. Only the resulting panel screenshots are saved.
 
-Dev-only. Needs Python 3.10+ and Playwright:  pip install playwright && playwright install chromium
+Dev-only. Needs Python 3.10+ and Playwright:  see README.md
 Run from the repo root:  python tools/guide/capture.py
 """
 
 import json
-import shutil
-import sys
-import tempfile
+import re
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "guide" / "images"
 WIDTH = 400
+ROUGH = "Write Playwright tests in login.spec.ts for valid and locked accounts."
 
 MODELS = {"object": "list", "data": [
     {"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}, {"id": "qwen/qwen3.8-27b"},
@@ -38,239 +36,196 @@ NEEDS_INPUT = {
     "optimizedPrompt": "",
 }
 
+# CHK-01: intentionally omit the requested file and add an unconfirmed version.
 OPTIMIZED = {
     "status": "optimized", "mode": "DETAIL",
-    "modeNote": "DETAIL mode chosen because this is a multi-step test task. Say BASIC to skip questions.",
+    "modeNote": "Detail mode. The tests use page objects and include notes for junior QA engineers.",
     "targetAI": "ChatGPT", "requestType": "Technical",
-    "assumptions": ["Playwright Test runner with TypeScript"],
-    "diagnosis": {"intent": "End-to-end Playwright tests for a login flow", "gaps": ["No app URL", "No test accounts"]},
-    "questions": [],
+    "assumptions": ["Use TypeScript."],
+    "diagnosis": {"intent": "Test the login flow", "gaps": ["No app URL"]},
     "optimizedPrompt": (
-        "## Role\nYou are a senior SDET who writes maintainable Playwright tests in TypeScript.\n\n"
-        "## Context\nWe are testing the login flow of [APP URL]. Test users: [TEST USERNAME] / [TEST PASSWORD].\n\n"
-        "## Task\nWrite Playwright Test specs for valid login, invalid password, locked account and empty fields.\n\n"
-        "## Constraints\n- Use the page object model (LoginPage class).\n- Use web-first assertions; do not use hard waits.\n\n"
-        "## Output format\nOne code block for pages/LoginPage.ts and one for tests/login.spec.ts, then a 3-line run note."
+        "## Task\nWrite Playwright tests for [APP URL] using TypeScript on Node 18.\n\n"
+        "## Scenarios\n- A valid account can sign in.\n- A locked account sees an error.\n\n"
+        "## Output\nReturn a page object and a test file. Explain how to run them for junior QA engineers."
     ),
-    "whatChanged": ["Added a senior SDET role", "Listed the four scenarios", "Set page-object and no-hard-wait constraints"],
-    "changedSections": [],
+    "whatChanged": ["Separated the scenarios", "Requested a page object and run instructions"],
     "slots": [
-        {"slot": "Context", "status": "placeholder", "value": "Login flow of [APP URL]"},
-        {"slot": "Objective", "status": "filled", "value": "Specs for 4 login scenarios"},
-        {"slot": "Style", "status": "defaulted", "value": "Technical spec"},
+        {"slot": "Context", "status": "placeholder", "value": "Login at [APP URL]"},
+        {"slot": "Objective", "status": "filled", "value": "Test both account states"},
+        {"slot": "Style", "status": "defaulted", "value": "Technical"},
         {"slot": "Tone", "status": "defaulted", "value": "Direct"},
         {"slot": "Audience", "status": "filled", "value": "Junior QA engineers"},
-        {"slot": "Response format", "status": "filled", "value": "Two code blocks + run note"},
-        {"slot": "Constraints", "status": "filled", "value": "POM, no hard waits"},
-        {"slot": "Reasoning", "status": "defaulted", "value": "Not required in output"},
+        {"slot": "Response format", "status": "filled", "value": "Page object and tests"},
     ],
-    "scorecard": [
-        {"criterion": "Zero invented facts", "result": "PASS"},
-        {"criterion": "Covers all four scenarios", "result": "PASS"},
-        {"criterion": "No hard waits", "result": "PASS"},
-    ],
-    "revisionNote": "", "residualRisk": "",
-    "placeholders": ["[APP URL]", "[TEST USERNAME]", "[TEST PASSWORD]"],
-    "proTip": "Paste your login page HTML under the prompt so the model picks accurate getByRole locators.",
+    "placeholders": ["[APP URL]"],
+    "proTip": "Use test accounts in a separate environment.",
+}
+
+SPRINT = {
+    "status": "optimized", "mode": "BASIC", "requestType": "Complex-agentic",
+    "optimizedPrompt": "Plan a sprint for [TEAM CAPACITY]. List what fits, what to defer and any risks.",
+    "placeholders": ["[TEAM CAPACITY]"],
 }
 
 TEST_DRIVE = (
-    "## pages/LoginPage.ts\n\n```ts\nexport class LoginPage {\n  constructor(private page: Page) {}\n"
-    "  async login(user: string, pw: string) {\n    const p = this.page;\n    await p.getByLabel('Email').fill(user);\n"
-    "    await p.getByLabel('Password').fill(pw);\n    await p.getByRole('button',\n      { name: 'Sign in' }).click();\n  }\n}\n```\n\n"
-    "**Run note:** `npx playwright test`"
+    "## Login scenarios\n\n"
+    "- Sign in with a valid test account and check that the dashboard opens.\n"
+    "- Try a locked account and check for the error message.\n\n"
+    "**Run the tests** with `npx playwright test`."
 )
 
-SPRINT = dict(
-    OPTIMIZED, mode="BASIC", requestType="Complex-agentic",
-    modeNote="BASIC mode: smart defaults, no questions.",
-    optimizedPrompt=(
-        "## Role\nYou are an experienced Scrum master.\n\n## Context\nTeam capacity: [TEAM CAPACITY]. Average velocity: [VELOCITY] points.\n\n"
-        "## Task\nPropose a sprint goal, pick the backlog items that fit, list what does not fit and why, and name the top 3 risks.\n\n"
-        "## Output format\nA short sprint goal, then a table: item, points, in or out, reason. Then a risks list."
-    ),
-    placeholders=["[TEAM CAPACITY]", "[VELOCITY]"],
-    whatChanged=["Added a Scrum master role", "Asked for a table with reasons", "Added a risks list"],
-)
 
-state = {"reply": NEEDS_INPUT, "hold": False, "held": None}
-
-
-def completion(text, prompt_tokens=4200, completion_tokens=900):
-    return {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
-            "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}}
-
-
-def handle(route):
-    url = route.request.url
-    if url.endswith("/models"):
-        return route.fulfill(status=200, content_type="application/json", body=json.dumps(MODELS))
-    body = route.request.post_data or ""
-    if "Lyra" in body:
-        if state["hold"]:
-            state["held"] = route  # answered later, so the "forging" state can be captured
-            return None
-        return route.fulfill(status=200, content_type="application/json", body=json.dumps(completion(json.dumps(state["reply"]))))
-    return route.fulfill(status=200, content_type="application/json", body=json.dumps(completion(TEST_DRIVE, 300, 420)))
+def completion(text):
+    return {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
+            "usage": {"prompt_tokens": 4200, "completion_tokens": 900}}
 
 
 def main():
+    """HLT-05 and CHK-01: exercise real panel controls and the extension worker."""
     OUT.mkdir(parents=True, exist_ok=True)
-    profile = Path(tempfile.mkdtemp(prefix="ps-guide-"))
-    try:
-        with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(
-                str(profile), channel="chromium", headless=True,
-                viewport={"width": WIDTH, "height": 860}, device_scale_factor=2, color_scheme="dark",
-                args=[f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"],
-            )
-            ctx.route("https://api.groq.com/**", handle)
+    errors = []
+    replies = [NEEDS_INPUT, OPTIMIZED, TEST_DRIVE, TEST_DRIVE, {
+        "status": "optimized", "mode": "DETAIL", "requestType": "Technical",
+        "optimizedPrompt": "Test valid and locked accounts in login.spec.ts at https://demo.example.com/login.",
+    }, SPRINT]
+    held = []
+
+    def handle(route):
+        request = route.request
+        if request.url == "https://api.groq.com/openai/v1/models" and request.method == "GET":
+            return route.fulfill(json=MODELS)
+        if request.url != "https://api.groq.com/openai/v1/chat/completions" or request.method != "POST" or not replies:
+            errors.append("Unexpected HTTP request")
+            return route.abort()
+        reply = replies.pop(0)
+        if reply is NEEDS_INPUT:
+            held.append(route)  # Keep the real busy state visible for the stepper.
+            return
+        route.fulfill(json=completion(reply if isinstance(reply, str) else json.dumps(reply)))
+
+    with sync_playwright() as p:
+        with p.chromium.launch_persistent_context(
+            "", channel="chromium", headless=True, offline=True,
+            viewport={"width": WIDTH, "height": 860}, device_scale_factor=2, color_scheme="dark",
+            args=[f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"],
+        ) as ctx:
+            ctx.route(re.compile(r"^https?://"), handle)
             sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
-            ext_id = sw.url.split("/")[2]
             page = ctx.new_page()
-            errors = []
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(f"chrome-extension://{ext_id}/sidepanel/sidepanel.html")
-            page.wait_for_timeout(800)
+            page.goto(f"chrome-extension://{sw.url.split('/')[2]}/sidepanel/sidepanel.html")
+            expect(page.get_by_role("button", name="Unit tests")).to_be_visible()
+            expect(page.locator("#version")).to_have_text("v" + json.loads((ROOT / "manifest.json").read_text())["version"])
 
-            def shot(name, full=True, locator=None):
-                page.wait_for_timeout(350)
-                path = str(OUT / f"{name}.png")
-                if locator is not None:
-                    # Hide the sticky Forge button so it can't overlap a cropped card.
-                    page.add_style_tag(content=".forge-dock.crop-hide{visibility:hidden}")
-                    if name != "11-forging":
-                        page.evaluate("document.querySelector('.forge-dock').classList.add('crop-hide')")
-                    locator.screenshot(path=path)
-                    page.evaluate("document.querySelector('.forge-dock').classList.remove('crop-hide')")
-                elif full:
-                    # Grow the viewport to the page height so sticky bars stay at the top and bottom.
-                    page.evaluate("window.scrollTo(0, 0)")
-                    height = page.evaluate("document.documentElement.scrollHeight")
-                    page.set_viewport_size({"width": WIDTH, "height": height})
-                    page.wait_for_timeout(300)
-                    page.screenshot(path=path)
-                    page.set_viewport_size({"width": WIDTH, "height": 860})
+            def card(title):
+                return page.locator(".card").filter(has=page.locator(".card-title", has_text=title))
+
+            def shot(name, target, *, panel=False, footer=False):
+                # Fit entire cards between the sticky tabs and dock, without changing the UI.
+                expect(target).to_be_visible()
+                expect(page.locator("#toasts .toast")).to_have_count(0, timeout=10000)
+                page.mouse.move(0, 0)
+                page.set_viewport_size({"width": WIDTH, "height": 3200})
+                page.evaluate("window.scrollTo(0, 0)")
+                path = OUT / f"{name}.png"
+                if panel:
+                    bottom = target.evaluate("el => Math.ceil(el.getBoundingClientRect().bottom)")
+                    dock = page.locator("#forgeDock").evaluate("el => el.offsetHeight")
+                    extra = page.locator(".app-footer").evaluate("el => el.offsetHeight + 12") if footer else 0
+                    page.set_viewport_size({"width": WIDTH, "height": bottom + dock + extra + 6})
+                    page.screenshot(path=path, animations="disabled")
                 else:
-                    page.evaluate("window.scrollTo(0, 0)")
-                    page.wait_for_timeout(200)
-                    page.screenshot(path=path)
+                    target.screenshot(path=path, animations="disabled")
+                page.set_viewport_size({"width": WIDTH, "height": 860})
                 print("saved", name)
 
             def tab(name):
-                page.click(f"#tab-{name}")
-                page.wait_for_timeout(300)
-                page.evaluate("window.scrollTo(0, 0)")
+                page.locator(f"#tab-{name}").click()
+                expect(page.locator(f"#panel-{name}")).to_be_visible()
 
-            # 1. First run: no key yet.
-            shot("01-first-run", full=False)
+            def click(name):
+                page.get_by_role("button", name=name, exact=True).click()
 
-            # 2. Settings: save a (fake) Groq key; the auto-test hits the mocked /models.
+            def role(value):
+                page.locator(f"#roleSeg button[data-value='{value}']").click()
+
+            details = page.locator(".card").filter(has=page.locator("#detailCount"))
+            shot("01-first-run", details, panel=True)
             tab("settings")
-            page.fill("#groqKeyRow input", "demo-key-for-screenshots-only")
-            page.locator("#groqKeyRow").get_by_role("button", name="Save").click()
-            page.wait_for_timeout(1500)
-            shot("02-settings-key", locator=page.locator(".card.featured"))
-            page.wait_for_timeout(2500)
-            shot("03-settings", full=False)
+            row = page.locator("#groqKeyRow")
+            row.locator("input").fill("offline-guide-fixture")
+            row.get_by_role("button", name="Save").click()
+            expect(row).to_contain_text("Key works.")
+            expect(row.locator("input")).to_have_value("•" * 28)
+            shot("02-settings-key", page.locator(".card.featured"))
+            shot("03-settings", card("Key storage"), panel=True)
 
-            # 3. Forge tab with a rough prompt, SDET templates and the Engine card open.
             tab("forge")
-            page.click("#roleSeg button[data-value='sdet']")
-            page.fill("#rough", "write playwright tests for our login page")
+            role("sdet")
+            page.locator("#rough").fill(ROUGH)
             page.locator("#modeSeg button[data-value='DETAIL']").click()
-            page.wait_for_timeout(400)
-            shot("04-forge-top", full=False)
-            shot("05-health", locator=page.locator(".health-card"))
-            shot("06-quickstart-sdet", locator=page.locator("#templateGrid").locator(".."))
-            page.click("#roleSeg button[data-value='dev']")
-            shot("07-quickstart-dev", locator=page.locator("#templateGrid").locator(".."))
-            page.click("#roleSeg button[data-value='manager']")
-            shot("08-quickstart-manager", locator=page.locator("#templateGrid").locator(".."))
-            page.click("#roleSeg button[data-value='sdet']")
-            shot("09-forge-settings", locator=page.locator("#targetSeg").locator("xpath=ancestor::div[contains(@class,'card')][1]"))
-            page.evaluate("document.querySelector('#engineCard').open = true")
-            page.wait_for_timeout(500)
-            shot("10-engine", locator=page.locator("#engineCard"))
-            page.evaluate("document.querySelector('#engineCard').open = false")
+            shot("04-forge-top", details, panel=True)
+            for value, name in [("sdet", "06-quickstart-sdet"), ("dev", "07-quickstart-dev"),
+                                ("manager", "08-quickstart-manager")]:
+                role(value)
+                shot(name, page.locator("#quickStartCard"))
+            role("sdet")
+            shot("09-forge-settings", page.locator("#forgeSettingsCard"))
+            engine = page.locator("#engineCard")
+            if not engine.evaluate("el => el.open"):
+                engine.locator("summary").click()
+            shot("10-engine", engine)
 
-            # 4. Forging: stepper and busy button (reply delayed).
-            state["reply"], state["hold"] = NEEDS_INPUT, True
-            page.click("#forgeBtn")
-            page.wait_for_timeout(2600)
-            shot("11-forging", locator=page.locator(".forge-dock"))
-            state["hold"] = False
-            held = state["held"]
-            held.fulfill(status=200, content_type="application/json", body=json.dumps(completion(json.dumps(NEEDS_INPUT))))
-            page.wait_for_selector("text=Continue forging", timeout=20000)
+            page.locator("#forgeBtn").click()
+            expect(page.locator("#stepper [data-step='1'].active")).to_be_visible()
+            shot("11-forging", page.locator("#forgeDock"))
+            held.pop().fulfill(json=completion(json.dumps(NEEDS_INPUT)))
+            shot("12-questions", page.get_by_role("button", name="Continue forging"), panel=True)
+            click("Junior QA engineers")
+            click("Yes, POM")
+            click("Continue forging")
+            checks = card("Checks")
+            expect(checks).to_contain_text("Not from you")
+            expect(checks).to_contain_text("Missing from the prompt")
+            expect(checks).to_contain_text("Still to fill")
+            shot("13-result-top", card("Optimized prompt"), panel=True)
+            shot("14c-checks", checks)
+            page.get_by_role("textbox", name="[APP URL]").fill("https://demo.example.com/login")
+            shot("14a-placeholders", card("Fill the placeholders"))
+            click("Apply to prompt")
+            expect(checks).not_to_contain_text("Still to fill")
+            shot("14b-slots", card("CO-STAR slots"))
+            shot("14d-refine", card("Refine"))
+            click("Run test drive")
+            expect(page.locator(".td-output")).to_contain_text("Login scenarios")
+            shot("15-test-drive", card("Test drive"))
 
-            # 5. Detail questions.
-            page.evaluate("window.scrollTo(0, 0)")
-            page.wait_for_timeout(2800)  # let the toast fade
-            shot("12-questions", full=False)
-            page.locator(".suggestion", has_text="Junior QA engineers").click()
-            page.locator(".suggestion", has_text="Yes, POM").click()
-
-            # 6. Optimized result.
-            state["reply"] = OPTIMIZED
-            page.get_by_role("button", name="Continue forging").click()
-            page.wait_for_selector("text=Apply to prompt", timeout=20000)
-            page.wait_for_timeout(3400)  # let the "Forged!" toast fade
-            page.evaluate("window.scrollTo(0, 0)")
-            shot("13-result-top", full=False)
-            page.fill("#ph-0", "https://demo.example.com/login")
-            page.fill("#ph-1", "qa.user@example.com")
-            page.fill("#ph-2", "from env TEST_PASSWORD")
-            page.get_by_role("button", name="Apply to prompt").click()
-            page.wait_for_timeout(5600)  # let the toast fade
-
-            def card(title):
-                return page.locator(".card").filter(has=page.locator(".card-title", has_text=title)).first
-
-            shot("14a-placeholders", locator=card("Fill the placeholders"))
-            shot("14b-slots", locator=card("CO-STAR slots"))
-            shot("14c-scorecard", locator=card("Verification scorecard"))
-            shot("14d-refine", locator=card("Refine"))
-
-            # 7. Test drive.
-            page.get_by_role("button", name="Run test drive").click()
-            page.wait_for_timeout(2500)
-            shot("15-test-drive", locator=page.get_by_role("button", name="Run test drive").locator("xpath=ancestor::*[contains(@class,'card')][1]"))
-
-            # 8. A refinement, a star and a second prompt, so the Library has a few entries.
-            page.locator(".chip-btn", has_text="Make it shorter").click()
-            page.wait_for_timeout(2000)
+            click("Make it shorter")
+            expect(page.get_by_role("region", name="Optimized prompt")).to_contain_text("Test valid and locked")
             tab("forge")
-            page.click("#roleSeg button[data-value='manager']")
-            page.locator(".template-btn", has_text="Sprint plan").click()
+            role("manager")
+            click("Sprint plan")
             page.locator("#modeSeg button[data-value='BASIC']").click()
-            state["reply"] = SPRINT
-            page.click("#forgeBtn")
-            # 1.1: the template still has [brackets], so Forge first shows a note (HLT-04).
-            page.wait_for_timeout(300)
-            if page.locator("#phNote").is_visible():
-                page.click("#phForgeAnyway")
-            page.wait_for_selector("text=Apply to prompt", timeout=20000)
-            page.wait_for_timeout(5600)
+            expect(page.locator("#fillBadge")).to_have_text("2 to fill")
+            shot("05-details", details)
+            page.locator("#forgeBtn").click()
+            click("Forge anyway")
+            expect(page.get_by_role("region", name="Optimized prompt")).to_contain_text("Plan a sprint")
             tab("library")
-            page.locator(".lib-list button[aria-label*='tar']").last.click()
-            page.wait_for_timeout(5600)
-            page.set_viewport_size({"width": WIDTH, "height": 560})
-            shot("16-library", full=False)
-            page.set_viewport_size({"width": WIDTH, "height": 860})
-
-            # 9. Light theme.
-            page.click("#themeToggle")
+            expect(page.locator(".target-tile")).to_have_count(3)
+            page.locator("#libList").get_by_role("button", name="Star", exact=True).last.click()
+            expect(page.locator("#libList").get_by_role("button", name="Unstar")).to_be_visible()
+            shot("16-library", page.locator(".lib-footer"), panel=True, footer=True)
+            page.locator("#themeToggle").click()
             tab("forge")
-            page.wait_for_timeout(400)
-            shot("17-light", full=False)
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            shot("17-light", details, panel=True)
 
-            print("console errors:", errors or "none")
-            ctx.close()
-    finally:
-        shutil.rmtree(profile, ignore_errors=True)
+    if errors or replies or held:
+        raise RuntimeError(f"Capture incomplete. Errors {errors}, unused replies {len(replies) + len(held)}")
+    print("All mock replies used. No unexpected requests or panel errors.")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

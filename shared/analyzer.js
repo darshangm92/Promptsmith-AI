@@ -1,5 +1,4 @@
-// Prompt Health analyzer: a local heuristic score (0-100) for how complete a prompt is.
-// Runs on every keystroke and on both sides of an optimization. No API call, no chrome.* use.
+// HLT-05: local drafting hints for the Forge box. Weights prioritize tips only.
 // Placeholders ([paste code]) are found by shared/placeholders.js and never count toward a signal.
 
 import { findBrackets, stripBrackets, emptyScaffolds } from "./placeholders.js";
@@ -115,26 +114,6 @@ export const SIGNALS = Object.freeze([
 /** Value for a signal that has only an unfilled scaffold line: partly there, never found. */
 export const SCAFFOLD_ONLY_VALUE = 0.25;
 
-/** HLT-02 / Q1: label shown when placeholders are still in the text and the score is under 30. */
-export const TEMPLATE_LABEL = "Template: fill the brackets";
-
-export function labelFor(score, words) {
-  if (!words) return "Empty";
-  if (score < 30) return "Vague";
-  if (score < 55) return "Needs work";
-  if (score < 75) return "Decent";
-  if (score < 90) return "Strong";
-  return "Precision";
-}
-
-/** Color bucket for a score: good, info, warn or bad. */
-export function scoreTone(score) {
-  if (score >= 75) return "good";
-  if (score >= 55) return "info";
-  if (score >= 30) return "warn";
-  return "bad";
-}
-
 const countWords = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
 
 /** HLT-01: the "Fill N placeholder(s)" tip. */
@@ -144,7 +123,7 @@ export function fillTip(placeholders) {
 }
 
 /**
- * Score a prompt. Returns {score, label, tone, words, tokens, signals, tips, tipKeys, placeholders}.
+ * HLT-05: count the same details that the signal chips mark as found.
  * tipKeys[i] is the signal key behind tips[i], or "placeholders" for the fill tip.
  * HLT-01 / HLT-02: placeholders are stripped before signals are tested; words and tokens count the full text.
  */
@@ -152,13 +131,6 @@ export function analyzePrompt(input) {
   const text = String(input || "");
   const words = countWords(text);
   const tokens = Math.ceil(text.length / 4);
-  if (!words) {
-    return {
-      score: 0, label: "Empty", tone: "", words: 0, tokens,
-      signals: SIGNALS.map(({ test, ...s }) => ({ ...s, value: 0, on: false })),
-      tips: [], tipKeys: [], placeholders: [],
-    };
-  }
   const placeholders = findBrackets(text).map((b) => b.text);
   const { keys: scaffoldOnly, rest } = emptyScaffolds(text);
   const body = stripBrackets(rest).trim();
@@ -168,14 +140,9 @@ export function analyzePrompt(input) {
     if (scaffoldOnly.has(s.key) && value < SCAFFOLD_ONLY_VALUE) value = SCAFFOLD_ONLY_VALUE;
     return { ...s, value, on: value >= 0.5 };
   });
-  let raw = signals.reduce((sum, s) => sum + s.weight * Math.min(1, s.value), 0);
-  if (bodyWords < 6) raw *= 0.5;
-  else if (bodyWords < 12) raw *= 0.8;
-  const score = Math.min(100, Math.round(raw));
-
   const gaps = signals
     .map((s) => ({ s, gap: s.weight * (1 - s.value) }))
-    .filter((x) => x.gap > 0)
+    .filter((x) => words && x.gap > 0)
     .sort((a, b) => b.gap - a.gap)
     .slice(0, placeholders.length ? 2 : 3);
   const tips = gaps.map((x) => x.s.tip);
@@ -185,11 +152,8 @@ export function analyzePrompt(input) {
     tipKeys.unshift("placeholders");
   }
 
-  const template = placeholders.length > 0 && score < 30;
   return {
-    score,
-    label: template ? TEMPLATE_LABEL : labelFor(score, words),
-    tone: template ? "neutral" : scoreTone(score),
+    summary: `${signals.filter((s) => s.on).length} of ${signals.length} details found`,
     words, tokens, signals, tips, tipKeys, placeholders,
   };
 }

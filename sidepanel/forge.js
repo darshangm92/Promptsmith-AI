@@ -1,5 +1,5 @@
-// Forge tab: rough prompt box (with [placeholder] highlights and Tab-to-next-placeholder), live Prompt
-// Health with actionable chips and tips, quick-start templates, forge settings and their summary, the
+// Forge tab: rough prompt box (with [placeholder] highlights and Tab-to-next-placeholder), live
+// drafting hints with actionable chips and tips, quick-start templates, forge settings and their summary, the
 // Forge button and its DIAGNOSE / SLOT / BUILD / VERIFY stepper. Also runs optimize jobs for the Result
 // tab (answers, use defaults, refine) through runForge(). Placeholder parsing lives in shared/placeholders.js.
 
@@ -13,7 +13,6 @@ import { runJob } from "./job.js";
 import { providerReady } from "./engine.js";
 import { grabFromActiveTab } from "./page.js";
 
-const RING = 314.16;
 let draftTimer = null;
 let forging = false;
 let chipFocus = 0; // HLT-03: roving tabindex position among the signal chips
@@ -41,7 +40,7 @@ async function loadDraft() {
   }
 }
 
-/** Replace the box text, optionally selecting a range, and refresh health. */
+/** Replace the box text, optionally selecting a range, and refresh drafting hints. */
 export function setRough(text, { select = null, focus = true } = {}) {
   const box = rough();
   box.value = String(text || "").slice(0, MAX_PROMPT_CHARS);
@@ -111,18 +110,12 @@ function hidePlaceholderNote() {
   $("#phNote").hidden = true;
 }
 
-// ---------- health ----------
+// HLT-05: the summary and chips describe the same drafting signals.
 function updateHealth() {
   const text = rough().value;
   const r = analyzePrompt(text);
   $("#roughStats").textContent = wordsAndTokens(text);
-  const arc = $("#gaugeArc");
-  arc.setAttribute("stroke-dashoffset", String(RING * (1 - r.score / 100)));
-  arc.setAttribute("class", `gauge-arc tone-${r.tone || "bad"}`);
-  $("#healthScore").textContent = String(r.score);
-  const label = $("#healthLabel");
-  label.textContent = r.label;
-  label.className = `badge ${r.tone ? "tone-" + r.tone : ""}`;
+  $("#detailCount").textContent = r.summary;
 
   // HLT-01: "N to fill" badge
   const n = r.placeholders.length;
@@ -379,6 +372,7 @@ function startStepper() {
  * Run an optimize job. Used by the Forge button and by the Result tab.
  * opts.button gets a busy state; opts.stepper shows the 4-step stepper; opts.onError shows errors.
  */
+// HLT-05: confirm completion without a quality claim.
 export async function runForge(payload, { button, busyLabel = "Lyra is forging…", stepper = false, onError } = {}) {
   if (forging) {
     toast("Lyra is already forging. Give it a moment.");
@@ -404,7 +398,7 @@ export async function runForge(payload, { button, busyLabel = "Lyra is forging�
     emit("entry", entry);
     switchTab("result");
     if (entry.result.status === "optimized") {
-      toast(`Forged! Health ${entry.scores.before.score} → ${entry.scores.after.score}`);
+      toast("Forged!");
     } else {
       toast("Lyra needs a few details first.");
     }

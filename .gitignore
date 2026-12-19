@@ -1,12 +1,15 @@
 # Internal build specification, improvement plan and release reports (not published)
 Build_Spec.md
 docs/v1.1-improvements.md
+docs/v2-instructions.md
+evals/runs/
 docs/release-*-report.md
 docs/release-*/
 PROGRESS.md
 
 # Local agent instructions (not published)
 CLAUDE.md
+AGENTS.md
 
 # Dependencies and package-manager logs
 node_modules/

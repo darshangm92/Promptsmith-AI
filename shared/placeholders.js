@@ -1,7 +1,7 @@
 // Placeholder parsing for the Forge box: the only module that decides what a [bracket] placeholder is.
 // A placeholder is a standalone bracket token meant for editing ("[paste code]", "[audience]"), not a
 // syntax fragment such as arr[i], List[str], [a-z], a Markdown link or a checkbox.
-// Also holds the CO-STAR scaffold lines the health card inserts. Pure module: no DOM, no chrome.*.
+// Also holds the CO-STAR scaffold lines the drafting card inserts. Pure module: no DOM, no chrome.*.
 
 const SPAN_RE = /\[([^[\]\n]{1,80})\]/g;
 
